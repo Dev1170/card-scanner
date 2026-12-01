@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Card Scan &amp; Price</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+/* Standalone card scanner: scanner bay (camera + matches) beside the result; binder below. No AI, no account. */
+:root{
+  --bg:#f3f4f8; --panel:#fff; --ink:#151827; --muted:#5d6280; --line:#dfe2ee;
+  --accent:#4b3bff; --accent-ink:#fff; --good:#0f8a5f; --warn:#b7791f; --bad:#c53030;
+  --foil:linear-gradient(115deg,#ff7ac6,#ffd36e 30%,#7cf2c8 55%,#79a8ff 80%,#c58cff);
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1119;--panel:#181b27;--ink:#eceefa;--muted:#9aa0c0;--line:#2a2e42;--accent:#8b7dff;--accent-ink:#0f1119;--good:#3ccf96;--warn:#f0b54d;--bad:#ff6b6b;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
+h1{font:800 clamp(28px,5vw,40px)/1 var(--display);margin:0;letter-spacing:-.02em}
+h1 span{background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font:700 20px/1.2 var(--display);margin:0}
+h3{font:700 17px/1.2 var(--display);margin:0}
+.sub{color:var(--muted);margin:6px 0 0;max-width:68ch}
+.label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.note{font-size:12px;color:var(--muted);margin:0}
+.bay{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:22px;align-items:start}
+@media (max-width:800px){.bay{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.viewer{position:relative;aspect-ratio:3/4;max-width:100%;border-radius:12px;background:#0b0d14;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#9aa0c0;text-align:center;font-size:13px}
+.viewer video,.viewer img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.viewer .frame{position:absolute;left:12%;right:12%;top:8%;bottom:8%;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
+.viewer .msg{padding:20px;display:flex;flex-direction:column;gap:6px}
+.viewer .msg b{color:#eceefa}
+.viewer.drag{outline:3px solid var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.btn{font:600 14px/1 var(--body);border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:10px 13px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button:hover,.btn:hover{border-color:var(--accent)}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.grow{flex:1;justify-content:center;padding:13px}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.small,.btn.small{padding:6px 10px;font-size:12px}
+input[type=text],input[type=password],select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%;min-width:0}
+textarea{resize:vertical;font-family:var(--mono);font-size:12px}
+input[type=file]{display:none}
+.status{font-size:13px;color:var(--muted);margin:0;min-height:1.4em}
+.status.err{color:var(--bad)}
+.bar{height:4px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.cands{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
+.cand{border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg);cursor:pointer;display:flex;flex-direction:column;gap:4px;text-align:left;font:inherit;color:inherit}
+.cand.on{border:2px solid var(--accent)}
+.cand img{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:6px;background:var(--line)}
+.cand .n{font-size:12px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+.cand .s{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.result{min-width:0}
+.rhead{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:480px){.rhead{grid-template-columns:90px minmax(0,1fr)}}
+.rhead img{width:100%;border-radius:8px;aspect-ratio:63/88;object-fit:cover;background:var(--line)}
+.rhead h2{font-size:clamp(20px,3vw,28px);letter-spacing:-.01em;overflow-wrap:anywhere}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}
+.chip.ex{background:var(--foil);color:#151827;border:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.field{display:flex;flex-direction:column;gap:3px;min-width:0}
+.prices{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.price{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);display:flex;flex-direction:column;gap:2px;min-width:0}
+.price.main{border:2px solid transparent;background:linear-gradient(var(--bg),var(--bg)) padding-box,var(--foil) border-box}
+.price .v{font:700 20px var(--mono);font-variant-numeric:tabular-nums}
+.price .r{font:12px var(--mono);color:var(--muted)}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.links a{font-size:13px;padding:7px 11px}
+.sec{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.lrow-top{display:flex;align-items:center;gap:8px}
+.lrow-top .label{flex:1}
+.count{font:12px var(--mono);color:var(--muted)}
+.count.over{color:var(--bad)}
+.specs{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 12px}
+.spec .k{font-size:12px;font-weight:600;color:var(--muted)}
+.spec-line{display:flex;gap:6px}
+.binder-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.total{font:700 24px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.pocket{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.pocket img{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:8px;background:var(--line)}
+.pocket .n{font-weight:600;font-size:13px;line-height:1.3;overflow-wrap:anywhere}
+.pocket .s{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.pocket .foot{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.pocket .p{font:700 14px var(--mono)}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:22px;color:var(--muted);text-align:center;grid-column:1/-1}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .8s linear infinite;display:inline-block;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Card <span>Scan</span> &amp; Price</h1>
+    <p class="sub">Point your camera at a card or drop in a photo. It reads the card's text on your device, matches it against free card databases, and shows current market prices and a ready-to-paste eBay listing. Pokémon, Magic and Yu-Gi-Oh are priced automatically; sports cards get a confirm step and sold-listing links.</p>
+  </header>
+
+  <section class="bay">
+    <div class="panel">
+      <div class="viewer" id="viewer">
+        <div class="msg" id="viewerMsg"><b>Start the camera or add a photo</b><span>Hold the card flat inside the frame, in good light, no glare on the name or number.</span></div>
+        <video id="video" playsinline muted hidden></video>
+        <img id="photo" alt="Card photo" hidden>
+        <div class="frame" id="frame" hidden></div>
+      </div>
+      <div class="row">
+        <button id="camBtn" type="button">Start camera</button>
+        <button id="snapBtn" type="button" class="primary" hidden>Capture</button>
+        <button id="fileBtn" type="button">Upload photo</button>
+        <input type="file" id="file" accept="image/*" capture="environment">
+      </div>
+      <div class="field">
+        <label class="label" for="game">Card type</label>
+        <select id="game">
+          <option value="auto">Auto-detect</option>
+          <option value="pokemon">Pokémon</option>
+          <option value="mtg">Magic: The Gathering</option>
+          <option value="ygo">Yu-Gi-Oh!</option>
+          <option value="sports">Sports card</option>
+        </select>
+      </div>
+      <button id="scanBtn" type="button" class="primary grow" disabled>Read &amp; match card</button>
+      <div class="bar" id="bar" hidden><i id="barFill"></i></div>
+      <p class="status" id="status" aria-live="polite">Add a photo to start.</p>
+      <details id="ocrBox">
+        <summary>Text read from the card (edit and re-match)</summary>
+        <textarea id="ocrText" rows="6" aria-label="Text read from the card"></textarea>
+        <div class="row" style="margin-top:6px"><button id="rematchBtn" type="button" class="small">Re-match with this text</button></div>
+      </details>
+      <div class="field">
+        <label class="label" for="manual">Or search by name</label>
+        <div class="row" style="flex-wrap:nowrap">
+          <input type="text" id="manual" placeholder="e.g. Charizard 4/102, Black Lotus, Blue-Eyes LOB-001">
+          <button id="manualBtn" type="button">Search</button>
+        </div>
+      </div>
+      <div id="candBox" hidden>
+        <div class="label" style="margin-bottom:6px">Matches: tap the right one</div>
+        <div class="cands" id="cands"></div>
+      </div>
+    </div>
+
+    <div class="panel result" id="result" aria-live="polite"></div>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:12px">
+    <div class="binder-head">
+      <div>
+        <h2>My binder</h2>
+        <p class="note">Saved on this device. Export a CSV any time.</p>
+      </div>
+      <div>
+        <div class="label" style="text-align:right">Est. total</div>
+        <div class="total" id="total">$0</div>
+      </div>
+    </div>
+    <div class="row"><button id="csvBtn" type="button" class="small">Export CSV</button></div>
+    <div class="bgrid" id="binder"></div>
+  </section>
+
+  <details>
+    <summary>Settings: PriceCharting API key (optional, for live sports-card prices)</summary>
+    <div class="field" style="margin-top:8px;max-width:520px">
+      <label class="label" for="pcKey">PriceCharting API token</label>
+      <input type="password" id="pcKey" placeholder="Paste your token (pricecharting.com/api-documentation)">
+      <p class="note">Stored only in this browser. Without it, sports cards show sold-listing links instead of live prices.</p>
+    </div>
+  </details>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const num = (v) => { const n = typeof v === "string" ? parseFloat(v) : Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+const money = (v, cur) => { const n = num(v); if (n == null) return "—"; const s = cur === "EUR" ? "€" : "$"; return s + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2)); };
+const S = (v) => (v == null ? "" : String(v)).trim();
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const setStatus = (m, err) => { const s = $("status"); s.textContent = m; s.classList.toggle("err", !!err); };
+const progress = (p) => { $("bar").hidden = p == null; $("barFill").style.width = Math.round((p || 0) * 100) + "%"; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function getJSON(url) { const r = await fetch(url, { headers: { Accept: "application/json" } }); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
+function lev(a, b) { a = a.toLowerCase(); b = b.toLowerCase(); const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let prev = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[n]; }
+
+const state = { image: null, imageUrl: null, cands: [], sel: null, cond: "NM", grader: "", grade: "", variant: 0, binder: lsGet("cardBinder", []) };
+$("pcKey").value = lsGet("pcKey", "");
+$("pcKey").addEventListener("change", () => lsSet("pcKey", $("pcKey").value.trim()));
+
+// ---------- camera & photos ----------
+let stream = null;
+async function startCamera() {
+  if (stream) { stopCamera(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+  } catch (e) {
+    setStatus("Couldn't open the camera (" + (e.name || "blocked") + "). Use Upload photo instead. On a phone, the camera needs the page to be served over https.", true);
+    return;
+  }
+  const v = $("video"); v.srcObject = stream; v.hidden = false; await v.play().catch(() => {});
+  $("photo").hidden = true; $("viewerMsg").hidden = true; $("frame").hidden = false;
+  $("snapBtn").hidden = false; $("camBtn").textContent = "Stop camera";
+  setStatus("Line the card up inside the frame, then press Capture.");
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; $("video").hidden = true; $("frame").hidden = true; $("snapBtn").hidden = true; $("camBtn").textContent = "Start camera";
+}
+function capture() {
+  const v = $("video"); const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
+  // crop to the on-screen frame (object-fit: contain inside a 3:4 box)
+  const box = $("viewer").getBoundingClientRect(); const scale = Math.min(box.width / vw, box.height / vh);
+  const dw = vw * scale, dh = vh * scale, ox = (box.width - dw) / 2, oy = (box.height - dh) / 2;
+  const fx = box.width * 0.12, fy = box.height * 0.08, fw = box.width * 0.76, fh = box.height * 0.84;
+  const sx = Math.max(0, (fx - ox) / scale), sy = Math.max(0, (fy - oy) / scale);
+  const sw = Math.min(vw - sx, fw / scale), sh = Math.min(vh - sy, fh / scale);
+  const c = document.createElement("canvas"); c.width = Math.round(sw); c.height = Math.round(sh);
+  c.getContext("2d").drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  c.toBlob((b) => { stopCamera(); setImage(b); scan(); }, "image/jpeg", 0.92);
+}
+function setImage(blob) {
+  if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
+  state.image = blob; state.imageUrl = URL.createObjectURL(blob);
+  const img = $("photo"); img.src = state.imageUrl; img.hidden = false; $("viewerMsg").hidden = true;
+  $("scanBtn").disabled = false; setStatus("Photo ready. Press Read & match card.");
+}
+$("camBtn").onclick = startCamera;
+$("snapBtn").onclick = capture;
+$("fileBtn").onclick = () => $("file").click();
+$("file").onchange = () => { const f = $("file").files[0]; if (f) { stopCamera(); setImage(f); scan(); } $("file").value = ""; };
+const viewer = $("viewer");
+viewer.addEventListener("dragover", (e) => { e.preventDefault(); viewer.classList.add("drag"); });
+viewer.addEventListener("dragleave", () => viewer.classList.remove("drag"));
+viewer.addEventListener("drop", (e) => { e.preventDefault(); viewer.classList.remove("drag"); const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (f) { stopCamera(); setImage(f); scan(); } });
+document.addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")); if (f) { stopCamera(); setImage(f); scan(); } });
+
+// ---------- OCR ----------
+let worker = null;
+async function getWorker() {
+  if (worker) return worker;
+  if (!window.Tesseract) throw new Error("ocr_missing");
+  setStatus("Loading the text reader (first time only)…");
+  worker = await Tesseract.createWorker("eng", 1, { logger: (m) => { if (m.status === "recognizing text") progress(m.progress); } });
+  return worker;
+}
+async function loadBitmap(blob) {
+  try { return await createImageBitmap(blob); }
+  catch { const u = URL.createObjectURL(blob); return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }); }
+}
+function region(src, y0, y1, targetW) {
+  const w = src.width, h = src.height, sy = Math.round(h * y0), sh = Math.round(h * (y1 - y0));
+  const k = targetW / w; const c = document.createElement("canvas"); c.width = targetW; c.height = Math.round(sh * k);
+  const g = c.getContext("2d"); g.drawImage(src, 0, sy, w, sh, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data; let lo = 255, hi = 0;
+  for (let i = 0; i < p.length; i += 4) { const y = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; p[i] = y; if (y < lo) lo = y; if (y > hi) hi = y; }
+  const span = Math.max(1, hi - lo);
+  for (let i = 0; i < p.length; i += 4) { const y = ((p[i] - lo) / span) * 255; p[i] = p[i + 1] = p[i + 2] = y; }
+  g.putImageData(d, 0, 0); return c;
+}
+async function readCard(blob) {
+  const w = await getWorker(); const src = await loadBitmap(blob);
+  const parts = [["top", 0, 0.2, 1400], ["bottom", 0.82, 1, 1600], ["full", 0, 1, 1200]];
+  const out = {};
+  for (let i = 0; i < parts.length; i++) {
+    const [name, a, b, tw] = parts[i];
+    setStatus("Reading the card text (" + (i + 1) + " of 3)…");
+    const { data } = await w.recognize(region(src, a, b, tw));
+    out[name] = data.text || "";
+  }
+  progress(null);
+  return out;
+}
+
+// ---------- parsing helpers ----------
+const STOP = new Set("the and for with this that from your when you are can its card cards each into have has may all any put pokemon trainer energy basic stage evolves damage weakness resistance retreat cost illus illustrator nintendo creatures game freak wizards coast rights reserved topps panini upper deck inc".split(" "));
+function nameLines(text) {
+  return text.split(/\n+/).map((l) => l.replace(/[^A-Za-z0-9'’,.\- ]/g, " ").replace(/\s+/g, " ").trim())
+    .filter((l) => /[A-Za-z]{3,}/.test(l)).slice(0, 8);
+}
+function words(text) { return [...new Set((text.match(/[A-Za-z][A-Za-z'’\-]{2,}/g) || []).map((w) => w.toLowerCase()).filter((w) => !STOP.has(w)))]; }
+function nameScore(cardName, ws) {
+  const parts = cardName.toLowerCase().replace(/[^a-z0-9 \-']/g, " ").split(/\s+/).filter((p) => p.length >= 3);
+  if (!parts.length) return 0; let hit = 0;
+  for (const p of parts) if (ws.some((w) => w === p || (p.length >= 5 && lev(w, p) <= 1) || (p.length >= 8 && lev(w, p) <= 2))) hit++;
+  return hit / parts.length;
+}
+
+// ---------- Pokémon (TCGdex: card data + TCGplayer and Cardmarket prices) ----------
+const TD = "https://api.tcgdex.net/v2/en/";
+const setCache = new Map();
+const sameNum = (a, b) => String(a || "").toUpperCase().replace(/^([A-Z]*)0+(?=\d)/, "$1") === String(b || "").toUpperCase().replace(/^([A-Z]*)0+(?=\d)/, "$1");
+async function tdSet(id) {
+  if (!setCache.has(id)) setCache.set(id, getJSON(TD + "sets/" + encodeURIComponent(id)).catch(() => null));
+  return setCache.get(id);
+}
+function pkCard(c, set) {
+  const vars = []; const tp = (c.pricing && c.pricing.tcgplayer) || {};
+  const nice = { normal: "Normal", holofoil: "Holofoil", "reverse-holofoil": "Reverse Holo", "1st-edition-holofoil": "1st Edition Holo", "1st-edition-normal": "1st Edition", "unlimited-holofoil": "Unlimited Holo", "1st-edition": "1st Edition", unlimited: "Unlimited" };
+  for (const [k, v] of Object.entries(tp)) if (v && typeof v === "object" && (num(v.marketPrice) || num(v.midPrice))) vars.push({ name: nice[k] || k.replace(/-/g, " "), market: num(v.marketPrice) || num(v.midPrice), low: num(v.lowPrice), high: num(v.highPrice), cur: "USD", src: "TCGplayer" });
+  const cm = c.pricing && c.pricing.cardmarket;
+  if (cm && num(cm.trend)) vars.push({ name: "Cardmarket trend", market: num(cm.trend), low: num(cm.low), high: null, cur: "EUR", src: "Cardmarket" });
+  if (cm && num(cm["trend-holo"])) vars.push({ name: "Cardmarket trend (holo)", market: num(cm["trend-holo"]), low: num(cm["low-holo"]), high: null, cur: "EUR", src: "Cardmarket" });
+  const s = c.set || {}; const official = s.cardCount && s.cardCount.official;
+  const upd = tp.updated || (cm && cm.updated) || "";
+  return {
+    game: "pokemon", gameName: "Pokémon TCG", id: c.id, name: c.name, set: s.name || "", setCode: (set && set.abbreviation && set.abbreviation.official) || "",
+    number: c.localId + (official && /^\d+$/.test(c.localId) ? "/" + official : ""), year: set && set.releaseDate ? set.releaseDate.slice(0, 4) : "",
+    rarity: c.rarity || "", image: c.image ? c.image + "/high.webp" : null, thumb: c.image ? c.image + "/low.webp" : null,
+    type: (c.types || []).join(", "), supertype: c.category === "Pokemon" ? "Pokémon" : c.category || "", subtypes: [c.stage].filter(Boolean),
+    variants: vars, url: "", updated: upd ? String(upd).slice(0, 10) : "", total: official,
+  };
+}
+async function pkDetails(briefs) {
+  const full = await Promise.all(briefs.map((b) => getJSON(TD + "cards/" + encodeURIComponent(b.id)).catch(() => null)));
+  const ok = full.filter(Boolean);
+  const sets = await Promise.all(ok.map((c) => (c.set && c.set.id ? tdSet(c.set.id) : null)));
+  return ok.map((c, i) => pkCard(c, sets[i]));
+}
+async function pokemonMatch(t) {
+  const ws = words(t.top + "\n" + t.full);
+  const nums = [...(t.bottom + "\n" + t.full).matchAll(/\b([A-Z]{0,3}\d{1,3})\s*\/\s*([A-Z]{0,3}\d{2,3})\b/gi)].map((m) => [m[1].replace(/^0+(?=\d)/, ""), String(parseInt(m[2].replace(/\D/g, ""), 10))]);
+  let scored = [];
+  for (const [n, tot] of nums.slice(0, 3)) {
+    let list = [];
+    try { list = await getJSON(TD + "cards?localId=" + encodeURIComponent(n)); } catch {}
+    list = (Array.isArray(list) ? list : []).filter((b) => sameNum(b.localId, n));
+    const top = list.map((b) => ({ b, s: nameScore(b.name, ws) })).filter((x) => x.s > 0.4).sort((a, b) => b.s - a.s).slice(0, 10);
+    if (top.length) {
+      const cards = await pkDetails(top.map((x) => x.b));
+      scored = cards.map((c) => ({ c, s: nameScore(c.name, ws) + (String(c.total) === tot ? 1 : 0) }));
+      break;
+    }
+  }
+  if (!scored.length) {
+    const guesses = nameLines(t.top).flatMap((l) => l.split(" ")).filter((w) => w.length >= 4 && !STOP.has(w.toLowerCase()) && !/^\d/.test(w)).slice(0, 3);
+    for (const g of guesses) {
+      let list = [];
+      try { list = await getJSON(TD + "cards?name=" + encodeURIComponent(g)); } catch {}
+      if (Array.isArray(list) && list.length) {
+        const pick = list.map((b) => ({ b, s: nameScore(b.name, ws) + (nums.some(([n]) => sameNum(n, b.localId)) ? 1 : 0) })).sort((a, b) => b.s - a.s).slice(0, 12);
+        const cards = await pkDetails(pick.map((x) => x.b));
+        scored = cards.map((c) => ({ c, s: nameScore(c.name, ws) + (nums.some(([n, tot]) => n === c.number.split("/")[0] && String(c.total) === tot) ? 1.5 : 0) }));
+        break;
+      }
+    }
+  }
+  return scored.sort((a, b) => b.s - a.s).map((x) => x.c);
+}
+async function pokemonSearch(q) {
+  const m = q.match(/([A-Z]{0,3}\d{1,3})\s*\/\s*(\d{2,3})/i); const name = q.replace(/([A-Z]{0,3}\d{1,3})\s*\/\s*(\d{2,3})/i, "").trim();
+  let url = TD + "cards?"; const parts = [];
+  if (name) parts.push("name=" + encodeURIComponent(name));
+  if (m) parts.push("localId=" + encodeURIComponent(m[1].replace(/^0+(?=\d)/, "")));
+  let list = await getJSON(url + parts.join("&"));
+  list = Array.isArray(list) ? list : [];
+  if (m) list = list.filter((b) => sameNum(b.localId, m[1]));
+  let cards = await pkDetails(list.slice(0, 18));
+  if (m) cards.sort((a, b) => (String(b.total) === String(parseInt(m[2], 10))) - (String(a.total) === String(parseInt(m[2], 10))));
+  return cards;
+}
+
+// ---------- Magic (Scryfall) ----------
+function sfCard(c) {
+  const p = c.prices || {}; const vars = [];
+  if (num(p.usd)) vars.push({ name: "Non-foil", market: num(p.usd), cur: "USD", src: "TCGplayer via Scryfall" });
+  if (num(p.usd_foil)) vars.push({ name: "Foil", market: num(p.usd_foil), cur: "USD", src: "TCGplayer via Scryfall" });
+  if (num(p.usd_etched)) vars.push({ name: "Etched foil", market: num(p.usd_etched), cur: "USD", src: "TCGplayer via Scryfall" });
+  if (num(p.eur)) vars.push({ name: "Cardmarket", market: num(p.eur), cur: "EUR", src: "Cardmarket" });
+  const img = c.image_uris || (c.card_faces && c.card_faces[0] && c.card_faces[0].image_uris) || {};
+  return {
+    game: "mtg", gameName: "Magic: The Gathering", id: c.id, name: c.name, set: c.set_name, setCode: (c.set || "").toUpperCase(), number: c.collector_number,
+    year: (c.released_at || "").slice(0, 4), rarity: c.rarity ? c.rarity[0].toUpperCase() + c.rarity.slice(1) : "", image: img.normal || img.large, thumb: img.small || img.normal,
+    type: c.type_line || "", color: (c.colors || []).join(""), lang: c.lang, variants: vars, url: c.scryfall_uri, prints: c.prints_search_uri,
+  };
+}
+async function mtgMatch(t) {
+  const lines = nameLines(t.top).concat(nameLines(t.full).slice(0, 3));
+  const out = [];
+  for (const l of lines.slice(0, 6)) {
+    const q = l.replace(/\b\d+\b/g, "").trim(); if (q.length < 3) continue;
+    try { const c = await getJSON("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(q)); out.push(sfCard(c)); break; } catch {}
+    await sleep(110);
+  }
+  if (out[0] && out[0].prints) {
+    try { const r = await getJSON(out[0].prints); const ws = words(t.bottom); const prints = (r.data || []).slice(0, 30).map(sfCard);
+      const code = prints.find((p) => ws.includes(p.setCode.toLowerCase()) || new RegExp("\\b0*" + p.number + "\\b").test(t.bottom));
+      return code ? [code, ...prints.filter((p) => p.id !== code.id)] : prints; } catch {}
+  }
+  return out;
+}
+async function mtgSearch(q) {
+  const r = await getJSON("https://api.scryfall.com/cards/search?unique=prints&order=released&q=" + encodeURIComponent(q)).catch(() => null);
+  if (r && r.data) return r.data.slice(0, 18).map(sfCard);
+  const c = await getJSON("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(q)); return [sfCard(c)];
+}
+
+// ---------- Yu-Gi-Oh (YGOPRODeck) ----------
+function ygCard(c, set) {
+  const vars = [];
+  if (set && num(set.set_price)) vars.push({ name: (set.set_rarity || "This printing") + " · " + set.set_code, market: num(set.set_price), cur: "USD", src: "YGOPRODeck" });
+  const p = (c.card_prices || [])[0] || {};
+  if (num(p.tcgplayer_price)) vars.push({ name: "TCGplayer (cheapest print)", market: num(p.tcgplayer_price), cur: "USD", src: "TCGplayer" });
+  if (num(p.ebay_price)) vars.push({ name: "eBay (cheapest print)", market: num(p.ebay_price), cur: "USD", src: "eBay" });
+  if (num(p.cardmarket_price)) vars.push({ name: "Cardmarket", market: num(p.cardmarket_price), cur: "EUR", src: "Cardmarket" });
+  const img = (c.card_images || [])[0] || {};
+  return {
+    game: "ygo", gameName: "Yu-Gi-Oh!", id: c.id + (set ? "-" + set.set_code : ""), name: c.name, set: set ? set.set_name : ((c.card_sets || [])[0] || {}).set_name, setCode: set ? set.set_code : ((c.card_sets || [])[0] || {}).set_code,
+    number: set ? set.set_code : ((c.card_sets || [])[0] || {}).set_code, year: "", rarity: set ? set.set_rarity : ((c.card_sets || [])[0] || {}).set_rarity || "",
+    image: img.image_url, thumb: img.image_url_small, type: c.type || "", attribute: c.attribute || "", variants: vars, url: c.ygoprodeck_url,
+  };
+}
+async function ygoById(id, setCode) {
+  const r = await getJSON("https://db.ygoprodeck.com/api/v7/cardinfo.php?id=" + encodeURIComponent(id)); const c = (r.data || [])[0]; if (!c) return null;
+  const set = setCode ? (c.card_sets || []).find((s) => s.set_code.toUpperCase() === setCode.toUpperCase()) : null;
+  return ygCard(c, set);
+}
+async function ygoMatch(t) {
+  const m = (t.full + "\n" + t.bottom + "\n" + t.top).toUpperCase().match(/\b([A-Z0-9]{3,4})-(EN|E|DE|FR|IT|SP|PT)?(\d{3})\b/);
+  if (m) {
+    const code = m[1] + "-" + (m[2] || "EN") + m[3];
+    for (const c of [code, m[1] + "-" + m[3]]) {
+      try { const s = await getJSON("https://db.ygoprodeck.com/api/v7/cardsetsinfo.php?setcode=" + encodeURIComponent(c)); if (s && s.id) { const card = await ygoById(s.id, s.set_code); if (card) return [card]; } } catch {}
+    }
+  }
+  for (const l of nameLines(t.top).slice(0, 3)) {
+    try { const r = await getJSON("https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=" + encodeURIComponent(l)); if (r.data && r.data.length) return r.data.slice(0, 12).map((c) => ygCard(c)); } catch {}
+  }
+  return [];
+}
+async function ygoSearch(q) {
+  const m = q.toUpperCase().match(/\b([A-Z0-9]{3,4}-[A-Z]{0,2}\d{3})\b/);
+  if (m) { try { const s = await getJSON("https://db.ygoprodeck.com/api/v7/cardsetsinfo.php?setcode=" + encodeURIComponent(m[1])); if (s.id) return [await ygoById(s.id, s.set_code)]; } catch {} }
+  const r = await getJSON("https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=" + encodeURIComponent(q)); return (r.data || []).slice(0, 18).map((c) => ygCard(c));
+}
+
+// ---------- Sports ----------
+const BRANDS = ["Topps Chrome", "Bowman Chrome", "Panini Prizm", "Donruss Optic", "Upper Deck", "Stadium Club", "Topps", "Bowman", "Panini", "Prizm", "Donruss", "Fleer", "Score", "Select", "Optic", "Mosaic", "Chronicles", "Contenders", "National Treasures", "Leaf", "Hoops", "SkyBox", "Pinnacle", "Stadium", "Heritage", "Finest", "Leaf", "O-Pee-Chee", "Gypsy Queen", "Allen & Ginter", "Absolute", "Certified", "Phoenix", "Revolution", "Spectra", "Immaculate", "Flawless"];
+const PARALLELS = ["Silver", "Refractor", "Holo", "Gold", "Red", "Blue", "Green", "Orange", "Purple", "Black", "Pink", "Mojo", "Wave", "Shimmer", "Cracked Ice", "Atomic", "X-Fractor", "Sapphire", "Superfractor", "Auto", "Autograph", "Patch", "Relic", "Jersey"];
+const SPORTS = { Baseball: /\b(mlb|baseball|pitcher|outfield|infield|catcher|batting|innings|era\b|home runs?|rbi|yankees|dodgers|red sox|cubs|mets|braves|astros|giants|cardinals|angels|mariners|padres|phillies|orioles|tigers|royals|twins|rangers|rays|reds|pirates|brewers|rockies|nationals|marlins|guardians|indians|white sox|athletics|blue jays|diamondbacks)\b/i, Basketball: /\b(nba|basketball|rebounds|assists|lakers|celtics|bulls|warriors|knicks|heat|spurs|nets|76ers|sixers|bucks|suns|mavericks|nuggets|clippers|raptors|hawks|hornets|pistons|pacers|cavaliers|grizzlies|pelicans|thunder|magic|timberwolves|jazz|kings|blazers|rockets|wizards)\b/i, Football: /\b(nfl|football|touchdowns?|rushing|passing yards|quarterback|receiver|patriots|cowboys|chiefs|packers|steelers|49ers|eagles|bills|ravens|bengals|broncos|raiders|chargers|dolphins|jets|giants|commanders|bears|lions|vikings|saints|buccaneers|falcons|panthers|seahawks|rams|cardinals|titans|colts|jaguars|texans|browns)\b/i, Hockey: /\b(nhl|hockey|goals|power play|maple leafs|canadiens|bruins|blackhawks|penguins|oilers|flames|canucks|red wings|rangers|flyers|capitals|lightning|avalanche|golden knights|kraken|sabres|senators|islanders|devils|hurricanes|predators|stars|wild|blues|jets|ducks|sharks|coyotes)\b/i, Soccer: /\b(soccer|fifa|premier league|mls|uefa|la liga|bundesliga|serie a)\b/i };
+function sportsGuess(t) {
+  const all = t.top + "\n" + t.full + "\n" + t.bottom;
+  const year = (all.match(/\b(19[5-9]\d|20[0-3]\d)\b/) || [])[1] || "";
+  const brand = BRANDS.find((b) => new RegExp("\\b" + b.replace(/[&]/g, "\\&").replace(/ /g, "\\s*") + "\\b", "i").test(all)) || "";
+  const parallel = PARALLELS.filter((p) => new RegExp("\\b" + p + "\\b", "i").test(all)).slice(0, 2).join(" ");
+  const number = ((all.match(/(?:#|No\.?\s?)\s*([A-Z]{0,4}-?\d{1,4})\b/i) || [])[1] || "");
+  const sport = Object.keys(SPORTS).find((k) => SPORTS[k].test(all)) || "";
+  const rookie = /\b(rookie|rc)\b/i.test(all);
+  const nameLine = nameLines(t.top + "\n" + t.full).find((l) => /^[A-Z][a-zA-Z'’.\-]+(?: [A-Z][a-zA-Z'’.\-]+){1,2}$/.test(l.replace(/\s+/g, " ")) && !BRANDS.some((b) => l.toLowerCase().includes(b.toLowerCase()))) || (nameLines(t.top)[0] || "");
+  return { game: "sports", gameName: "Sports card", id: "s" + Date.now(), name: nameLine, set: brand, number, year, parallel, sport, rookie, team: "", variants: [], image: null };
+}
+
+// ---------- matching flow ----------
+function detectGame(t) {
+  const all = (t.top + "\n" + t.full + "\n" + t.bottom);
+  if (/\b[A-Z0-9]{3,4}-(EN|E)?\d{3}\b/.test(all.toUpperCase()) || /\b(ATK|DEF)\s*\/?\s*\d/i.test(all) || /\[(spellcaster|warrior|dragon|fiend|machine|beast|zombie)/i.test(all)) return "ygo";
+  if (/\bHP\s?\d{2,3}\b|\b\d{2,3}\s?HP\b|weakness|resistance|retreat|pok[eé]mon|evolves from/i.test(all)) return "pokemon";
+  if (/\b(creature|instant|sorcery|enchantment|artifact|planeswalker|legendary)\b|wizards of the coast|\btm\s*&\s*©/i.test(all) && !/pok[eé]mon/i.test(all)) return "mtg";
+  if (Object.values(SPORTS).some((r) => r.test(all)) || BRANDS.some((b) => all.toLowerCase().includes(b.toLowerCase()))) return "sports";
+  if (/\b\d{1,3}\s*\/\s*\d{2,3}\b/.test(all)) return "pokemon";
+  return "";
+}
+async function matchFromText(t) {
+  let g = $("game").value; if (g === "auto") g = detectGame(t);
+  const order = g ? [g] : ["pokemon", "mtg", "ygo"];
+  for (const game of order) {
+    setStatus("Looking up the card in the " + ({ pokemon: "Pokémon", mtg: "Magic", ygo: "Yu-Gi-Oh!", sports: "sports" })[game] + " database…");
+    if (game === "sports") return [sportsGuess(t)];
+    let list = [];
+    try { list = game === "pokemon" ? await pokemonMatch(t) : game === "mtg" ? await mtgMatch(t) : await ygoMatch(t); }
+    catch (e) { setStatus("The card database didn't answer. Check your connection and try again.", true); }
+    if (list.length) return list;
+  }
+  return [sportsGuess(t)];
+}
+let busy = false;
+async function scan() {
+  if (!state.image || busy) return; busy = true; $("scanBtn").disabled = true;
+  try {
+    const t = await readCard(state.image);
+    $("ocrText").value = ["[top]", t.top.trim(), "[bottom]", t.bottom.trim(), "[full]", t.full.trim()].join("\n");
+    await runMatch(t);
+  } catch (e) {
+    progress(null);
+    setStatus(e && e.message === "ocr_missing" ? "The text reader didn't load. Check your internet connection and reload the page." : "Couldn't read that photo. Try a sharper, well-lit shot, or search by name below.", true);
+  } finally { busy = false; $("scanBtn").disabled = !state.image; }
+}
+function parseOcrBox() {
+  const v = $("ocrText").value; const pick = (k) => { const m = v.match(new RegExp("\\[" + k + "\\]\\n([\\s\\S]*?)(?=\\n\\[(?:top|bottom|full)\\]|$)")); return m ? m[1] : ""; };
+  const t = { top: pick("top"), bottom: pick("bottom"), full: pick("full") };
+  if (!t.top && !t.bottom && !t.full) t.top = t.full = v;
+  return t;
+}
+async function runMatch(t) {
+  const list = await matchFromText(t);
+  showCands(list);
+  if (list[0] && list[0].game === "sports") setStatus("Sports card: check the details on the right, then use the sold-listing links.");
+  else if (list.length) setStatus(list.length > 1 ? "Found " + list.length + " possible matches. The best one is selected; tap another if it's wrong." : "Matched.");
+  else setStatus("No match found. Edit the text read from the card, or search by name.", true);
+}
+$("scanBtn").onclick = scan;
+$("rematchBtn").onclick = async () => { if (busy) return; busy = true; try { await runMatch(parseOcrBox()); } finally { busy = false; } };
+async function manual() {
+  const q = $("manual").value.trim(); if (!q || busy) return; busy = true;
+  let g = $("game").value;
+  if (g === "auto") g = /\b[A-Z0-9]{3,4}-[A-Z]{0,2}\d{3}\b/i.test(q) ? "ygo" : /\d{1,3}\s*\/\s*\d{2,3}/.test(q) ? "pokemon" : "";
+  setStatus("Searching…");
+  try {
+    let list = [];
+    if (g === "sports") list = [Object.assign(sportsGuess({ top: q, full: q, bottom: "" }), { name: q })];
+    else for (const game of g ? [g] : ["pokemon", "mtg", "ygo"]) {
+      try { list = game === "pokemon" ? await pokemonSearch(q) : game === "mtg" ? await mtgSearch(q) : await ygoSearch(q); } catch {}
+      if (list.length) break;
+    }
+    showCands(list.filter(Boolean));
+    setStatus(list.length ? "Tap the right card." : "Nothing found. Check the spelling or pick the card type.", !list.length);
+  } finally { busy = false; }
+}
+$("manualBtn").onclick = manual;
+$("manual").addEventListener("keydown", (e) => { if (e.key === "Enter") manual(); });
+
+function showCands(list) {
+  state.cands = list; const box = $("cands"); box.replaceChildren();
+  $("candBox").hidden = list.length <= 1;
+  list.forEach((c, i) => {
+    const b = el("button", "cand" + (i === 0 ? " on" : "")); b.type = "button";
+    if (c.thumb) { const im = el("img"); im.src = c.thumb; im.alt = ""; im.loading = "lazy"; b.appendChild(im); }
+    b.appendChild(el("span", "n", c.name || "Unknown"));
+    b.appendChild(el("span", "s", [c.set, c.number].filter(Boolean).join(" · ")));
+    b.onclick = () => { box.querySelectorAll(".cand").forEach((x) => x.classList.remove("on")); b.classList.add("on"); select(c); };
+    box.appendChild(b);
+  });
+  if (list[0]) select(list[0]);
+}
+
+// ---------- pricing ----------
+const COND = { NM: { f: 1, label: "Near Mint", ebay: "Ungraded - Near Mint or Better", short: "NM" }, LP: { f: 0.85, label: "Lightly Played", ebay: "Ungraded - Excellent", short: "LP" }, MP: { f: 0.7, label: "Moderately Played", ebay: "Ungraded - Very Good", short: "MP" }, HP: { f: 0.5, label: "Heavily Played", ebay: "Ungraded - Poor", short: "HP" }, DMG: { f: 0.3, label: "Damaged", ebay: "Ungraded - Poor", short: "DMG" } };
+function mainPrice(c) {
+  const v = c.variants[state.variant] || c.variants.find((x) => x.cur === "USD") || c.variants[0];
+  if (!v) return null;
+  if (state.grader) return null; // graded value unknown from raw market data
+  return { value: v.market * COND[state.cond].f, cur: v.cur, v };
+}
+
+// ---------- result ----------
+function select(c) {
+  state.sel = c; state.variant = Math.max(0, c.variants.findIndex((v) => v.cur === "USD"));
+  if (c.game === "sports") state.pc = null;
+  renderResult();
+}
+function linkSet(c) {
+  const q = c.game === "sports" ? [c.year, c.set, c.name, c.number ? "#" + c.number : "", c.parallel].filter(Boolean).join(" ") : [c.name, c.set, c.game === "pokemon" ? c.number.split("/")[0] : c.number].filter(Boolean).join(" ");
+  const g = state.grader ? " " + state.grader + " " + state.grade : "";
+  const e = encodeURIComponent(q + g);
+  const L = [["eBay sold", "https://www.ebay.com/sch/i.html?_nkw=" + e + "&LH_Sold=1&LH_Complete=1"], ["130point", "https://130point.com/sales/?search=" + e], [c.game === "sports" ? "SportsCardsPro" : "PriceCharting", (c.game === "sports" ? "https://www.sportscardspro.com/search-products?type=prices&q=" : "https://www.pricecharting.com/search-products?type=prices&q=") + encodeURIComponent(q)]];
+  if (c.game !== "sports") L.push(["TCGplayer", "https://www.tcgplayer.com/search/all/product?q=" + encodeURIComponent(q)]);
+  if (c.url && /^https:\/\//.test(c.url)) L.push([c.game === "mtg" ? "Scryfall" : c.game === "ygo" ? "YGOPRODeck" : "Card page", c.url]);
+  return L;
+}
+function field(label, value, onInput) {
+  const f = el("div", "field"); const id = "f_" + label.replace(/\W+/g, "");
+  const l = el("label", "label", label); l.htmlFor = id; const i = el("input"); i.type = "text"; i.id = id; i.value = value || "";
+  i.addEventListener("input", () => onInput(i.value)); f.append(l, i); return f;
+}
+function renderResult() {
+  const c = state.sel; const box = $("result"); box.replaceChildren();
+  if (!c) { box.appendChild(el("h2", null, "No card yet")); box.appendChild(el("p", "note", "Scan or search for a card and its details, prices and eBay listing appear here.")); return; }
+
+  const head = el("div", "rhead");
+  const img = el("img"); img.alt = c.name || "card"; img.src = c.image || state.imageUrl || ""; if (!img.src) img.style.visibility = "hidden"; head.appendChild(img);
+  const ht = el("div"); ht.style.minWidth = "0";
+  ht.appendChild(el("div", "label", [c.gameName, c.year].filter(Boolean).join(" · ")));
+  ht.appendChild(el("h2", null, c.name || "Unknown card"));
+  ht.appendChild(el("div", "note", [c.set, c.number ? "#" + c.number.replace(/^#/, "") : "", c.rarity].filter(Boolean).join(" · ")));
+  const chips = el("div", "chips");
+  if (state.example) chips.appendChild(el("span", "chip ex", "Example"));
+  if (c.type) chips.appendChild(el("span", "chip", c.type));
+  if (c.updated) chips.appendChild(el("span", "chip", "Prices updated " + c.updated));
+  ht.appendChild(chips);
+  head.appendChild(ht); box.appendChild(head);
+
+  if (c.game === "sports") {
+    box.appendChild(el("p", "note", "Read from the card text. Fix anything that's wrong; the links and listing update as you type."));
+    const g = el("div", "grid2");
+    const upd = () => { renderLinks(); renderListing(); };
+    g.append(field("Player", c.name, (v) => { c.name = v; upd(); }), field("Year", c.year, (v) => { c.year = v; upd(); }), field("Brand / set", c.set, (v) => { c.set = v; upd(); }),
+      field("Card #", c.number, (v) => { c.number = v; upd(); }), field("Parallel", c.parallel, (v) => { c.parallel = v; upd(); }), field("Sport", c.sport, (v) => { c.sport = v; upd(); }), field("Team", c.team, (v) => { c.team = v; upd(); }));
+    const rc = el("label", "row"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!c.rookie; cb.onchange = () => { c.rookie = cb.checked; upd(); }; rc.append(cb, document.createTextNode(" Rookie card"));
+    g.appendChild(rc); box.appendChild(g);
+  }
+
+  // condition
+  const cond = el("div", "grid2");
+  const cf = el("div", "field"); const cl = el("label", "label", "Condition"); cl.htmlFor = "condSel";
+  const cs = el("select"); cs.id = "condSel";
+  [["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; cs.appendChild(o); });
+  cs.value = state.cond; cs.onchange = () => { state.cond = cs.value; renderPrices(); renderListing(); };
+  cf.append(cl, cs); cond.appendChild(cf);
+  const gf = el("div", "field"); const gl = el("label", "label", "Graded by"); gl.htmlFor = "gradSel";
+  const gs = el("select"); gs.id = "gradSel"; ["", "PSA", "BGS", "CGC", "SGC", "TAG"].forEach((v) => { const o = el("option", null, v || "Not graded"); o.value = v; gs.appendChild(o); });
+  gs.value = state.grader;
+  const gr = el("input"); gr.type = "text"; gr.id = "gradeIn"; gr.placeholder = "Grade, e.g. 9"; gr.value = state.grade; gr.hidden = !state.grader;
+  gs.onchange = () => { state.grader = gs.value; gr.hidden = !state.grader; renderPrices(); renderLinks(); renderListing(); };
+  gr.oninput = () => { state.grade = gr.value.trim(); renderLinks(); renderListing(); };
+  gf.append(gl, gs, gr); cond.appendChild(gf);
+  if (c.variants.length > 1) {
+    const vf = el("div", "field"); const vl = el("label", "label", "Finish / price source"); vl.htmlFor = "varSel";
+    const vs = el("select"); vs.id = "varSel"; c.variants.forEach((v, i) => { const o = el("option", null, v.name + " (" + money(v.market, v.cur) + ")"); o.value = i; vs.appendChild(o); });
+    vs.value = state.variant; vs.onchange = () => { state.variant = Number(vs.value); renderPrices(); renderListing(); };
+    vf.append(vl, vs); cond.appendChild(vf);
+  }
+  box.appendChild(cond);
+
+  const pricesBox = el("div"); pricesBox.id = "pricesBox"; box.appendChild(pricesBox);
+  const linksBox = el("div", "links"); linksBox.id = "linksBox"; box.appendChild(linksBox);
+  const actions = el("div", "row");
+  const save = el("button", "primary", "Save to binder"); save.type = "button"; save.onclick = () => saveCard(save);
+  actions.appendChild(save); box.appendChild(actions);
+  const listing = el("section", "sec"); listing.id = "listingBox"; box.appendChild(listing);
+  renderPrices(); renderLinks(); renderListing();
+}
+function renderLinks() {
+  const b = $("linksBox"); if (!b) return; b.replaceChildren();
+  linkSet(state.sel).forEach(([t, href]) => { const a = el("a", "btn", t + " ↗"); a.href = href; a.target = "_blank"; a.rel = "noopener"; b.appendChild(a); });
+}
+function renderPrices() {
+  const c = state.sel, b = $("pricesBox"); if (!b) return; b.replaceChildren();
+  const grid = el("div", "prices");
+  if (c.game === "sports") {
+    const key = lsGet("pcKey", "");
+    if (state.pc && state.pc.prices) {
+      state.pc.prices.forEach(([k, v], i) => { const t = el("div", "price" + (i === 0 ? " main" : "")); t.append(el("span", "label", k), el("span", "v", money(v))); grid.appendChild(t); });
+      b.appendChild(grid); b.appendChild(el("p", "note", "PriceCharting: " + S(state.pc.title)));
+    } else {
+      b.appendChild(el("p", "note", key ? "Press Get live prices to look this card up on PriceCharting." : "There's no free price database for sports cards. Use the sold-listing links below, or add a PriceCharting API token in Settings for live prices."));
+    }
+    if (key) { const btn = el("button", "small", state.pc ? "Refresh live prices" : "Get live prices"); btn.type = "button"; btn.onclick = () => pcLookup(btn); b.appendChild(btn); }
+    return;
+  }
+  const mp = mainPrice(c);
+  if (state.grader) {
+    b.appendChild(el("p", "note", "Graded cards sell for much more (or less) than raw market prices. Check the eBay sold link for " + state.grader + " " + (state.grade || "") + " sales."));
+  }
+  c.variants.forEach((v, i) => {
+    const t = el("div", "price" + (i === state.variant && !state.grader ? " main" : ""));
+    t.append(el("span", "label", v.name), el("span", "v", money(v.market, v.cur)));
+    if (v.low || v.high) t.appendChild(el("span", "r", money(v.low, v.cur) + " – " + money(v.high, v.cur)));
+    t.appendChild(el("span", "r", v.src + (v.cur === "EUR" ? " (EUR)" : "")));
+    grid.appendChild(t);
+  });
+  if (!c.variants.length) b.appendChild(el("p", "note", "No price data for this card in the database. Use the sold-listing links below."));
+  else b.appendChild(grid);
+  if (mp && state.cond !== "NM") b.appendChild(el("p", "note", "At " + COND[state.cond].label + ": about " + money(mp.value, mp.cur) + " (rule of thumb: " + Math.round(COND[state.cond].f * 100) + "% of near-mint market)."));
+}
+async function pcLookup(btn) {
+  const c = state.sel, key = lsGet("pcKey", ""); if (!key) return;
+  btn.disabled = true; btn.textContent = "Looking up…";
+  const q = [c.year, c.set, c.name, c.number ? "#" + c.number : "", c.parallel].filter(Boolean).join(" ");
+  try {
+    const r = await getJSON("https://www.pricecharting.com/api/products?t=" + encodeURIComponent(key) + "&q=" + encodeURIComponent(q));
+    const p = (r.products || [])[0]; if (!p) throw new Error("none");
+    const d = await getJSON("https://www.pricecharting.com/api/product?t=" + encodeURIComponent(key) + "&id=" + encodeURIComponent(p.id));
+    const cents = (k) => (num(d[k]) ? d[k] / 100 : null);
+    state.pc = { title: (d["product-name"] || "") + " · " + (d["console-name"] || ""), prices: [["Ungraded", cents("loose-price")], ["Grade 7", cents("cib-price")], ["Grade 8", cents("new-price")], ["Grade 9", cents("graded-price")], ["Grade 9.5", cents("box-only-price")], ["PSA 10", cents("manual-only-price")]].filter(([, v]) => v) };
+    renderPrices(); renderListing();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Get live prices";
+    setStatus(e.message === "none" ? "PriceCharting has no match for that card. Check the player, year and set." : "PriceCharting didn't answer. Check your token, or use the sold-listing links.", true);
+  }
+}
+
+// ---------- eBay listing (template based) ----------
+function fit80(parts) {
+  let p = parts.filter(Boolean).map(S).filter(Boolean);
+  let t = p.join(" ").replace(/\s+/g, " ");
+  // drop optional pieces from the end of the priority list until it fits
+  while (t.length > 80 && p.length > 2) { p.splice(p.length - 1, 1); t = p.join(" ").replace(/\s+/g, " "); }
+  return t.slice(0, 80);
+}
+function listingData() {
+  const c = state.sel, graded = state.grader ? state.grader + " " + (state.grade || "") : "";
+  const condText = state.grader ? "Graded - " + graded.trim() : COND[state.cond].ebay;
+  const mp = mainPrice(c);
+  let base = mp && mp.cur === "USD" ? mp.value : null;
+  if (c.game === "sports" && state.pc && state.pc.prices.length) base = state.pc.prices[0][1];
+  const bin = base ? Math.max(0.99, Math.ceil(base * 1.05) - 0.01) : null;
+  const auction = base ? Math.max(0.99, Math.round(base * 0.6) - 0.01) : null;
+  let title, category, specs, desc;
+  if (c.game === "sports") {
+    title = fit80([c.year, c.set, c.name, c.number ? "#" + c.number : "", c.parallel, c.rookie ? "RC Rookie" : "", graded, c.team]);
+    category = "Sports Mem, Cards & Fan Shop > Sports Trading Cards > Trading Card Singles";
+    specs = { "Sport": c.sport, "Player/Athlete": c.name, "Team": c.team, "Manufacturer": (c.set || "").split(" ")[0], "Set": [c.year, c.set].filter(Boolean).join(" "), "Card Number": c.number, "Season": c.year, "Parallel/Variety": c.parallel, "Features": [c.rookie ? "Rookie" : "", c.parallel].filter(Boolean).join(", "), "Graded": state.grader ? "Yes" : "No", "Professional Grader": state.grader, "Grade": state.grade, "Card Condition": state.grader ? "" : COND[state.cond].label, "Autographed": /auto/i.test(c.parallel || "") ? "Yes" : "No", "Original/Licensed Reprint": "Original", "Card Size": "Standard" };
+  } else {
+    const fin = c.variants[state.variant] && c.variants[state.variant].cur === "USD" ? c.variants[state.variant].name : "";
+    const finish = /foil|holo/i.test(fin) && !/non-?foil/i.test(fin) ? fin : "";
+    const gameShort = c.game === "pokemon" ? "Pokemon" : c.game === "mtg" ? "MTG" : "Yu-Gi-Oh";
+    title = fit80([gameShort, c.name, c.number, c.set, c.rarity, finish, graded || COND[state.cond].short, c.year, c.game === "mtg" ? "Magic" : ""]);
+    category = "Toys & Hobbies > Collectible Card Games > CCG Individual Cards";
+    const common = { "Game": c.gameName, "Card Name": c.name, "Set": c.set, "Card Number": c.number, "Rarity": c.rarity, "Finish": finish || (c.game === "pokemon" || c.game === "mtg" ? "Regular" : ""), "Graded": state.grader ? "Yes" : "No", "Professional Grader": state.grader, "Grade": state.grade, "Card Condition": state.grader ? "" : COND[state.cond].label, "Language": "English", "Year Manufactured": c.year, "Manufacturer": c.game === "pokemon" ? (Number(c.year) < 2003 ? "Wizards of the Coast" : "The Pokémon Company") : c.game === "mtg" ? "Wizards of the Coast" : "Konami" };
+    if (c.game === "pokemon") Object.assign(common, { "Character": c.name.replace(/\s+(ex|EX|GX|V|VMAX|VSTAR)$/, ""), "Card Type": c.supertype, "Pokémon Type": c.type, "Stage": (c.subtypes || []).find((s) => /basic|stage/i.test(s)) || "" });
+    if (c.game === "mtg") Object.assign(common, { "Card Type": c.type, "Color": c.color });
+    if (c.game === "ygo") Object.assign(common, { "Card Type": c.type, "Attribute/MTG:Color": c.attribute });
+    specs = common;
+  }
+  const condLine = state.grader ? "Graded " + graded.trim() + "." : COND[state.cond].label + " condition. Please see photos for exact condition.";
+  desc = [[c.year, c.gameName === "Sports card" ? "" : c.gameName, c.set, c.name, c.number ? "#" + c.number.replace(/^#/, "") : "", c.rarity, c.parallel].filter(Boolean).join(" ") + ".", condLine, "Card pictured is the card you receive. Ships in a penny sleeve and top loader."].join("\n");
+  return { title, category, condition: condText, bin, auction, specs, desc };
+}
+function copyText(text, btn) {
+  const done = () => { const o = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = o), 1300); };
+  const fb = () => { const ta = el("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch {} ta.remove(); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fb); else fb();
+}
+function lrow(label, value, multi) {
+  const r = el("div", "field"); const top = el("div", "lrow-top"); top.appendChild(el("span", "label", label));
+  const b = el("button", "small", "Copy"); b.type = "button"; top.appendChild(b); r.appendChild(top);
+  const i = el(multi ? "textarea" : "input"); if (!multi) i.type = "text"; i.value = value; i.setAttribute("aria-label", label); if (multi) { i.rows = 4; i.style.fontFamily = "var(--body)"; i.style.fontSize = "14px"; }
+  b.onclick = () => copyText(i.value, b); r.appendChild(i); return { r, i, top };
+}
+function renderListing() {
+  const box = $("listingBox"); if (!box) return; box.replaceChildren();
+  const d = listingData();
+  const head = el("div", "lrow-top"); const h = el("h3", null, "eBay listing"); h.style.flex = "1"; head.appendChild(h);
+  const all = el("button", null, "Copy all"); all.type = "button"; head.appendChild(all); box.appendChild(head);
+  const t = lrow("Title", d.title); const cnt = el("span", "count"); const up = () => { cnt.textContent = t.i.value.length + "/80"; cnt.classList.toggle("over", t.i.value.length > 80); };
+  t.i.maxLength = 80; t.i.oninput = up; up(); t.top.insertBefore(cnt, t.top.lastChild); box.appendChild(t.r);
+  const g = el("div", "grid2");
+  const cat = lrow("Category", d.category), cond = lrow("Condition", d.condition), bin = lrow("Buy It Now ($)", d.bin ? d.bin.toFixed(2) : ""), auc = lrow("Auction start ($)", d.auction ? d.auction.toFixed(2) : "");
+  g.append(cat.r, cond.r, bin.r, auc.r); box.appendChild(g);
+  const specs = Object.entries(d.specs).filter(([, v]) => S(v)); const sIn = [];
+  const st = el("div", "lrow-top"); st.appendChild(el("span", "label", "Item specifics")); const sb = el("button", "small", "Copy all specifics"); sb.type = "button"; st.appendChild(sb); box.appendChild(st);
+  const sg = el("div", "specs");
+  specs.forEach(([k, v]) => { const cell = el("div", "spec"); cell.appendChild(el("span", "k", k)); const line = el("div", "spec-line"); const i = el("input"); i.type = "text"; i.value = S(v); i.setAttribute("aria-label", k); const b = el("button", "small", "Copy"); b.type = "button"; b.onclick = () => copyText(i.value, b); line.append(i, b); cell.appendChild(line); sg.appendChild(cell); sIn.push([k, i]); });
+  box.appendChild(sg); sb.onclick = () => copyText(sIn.map(([k, i]) => k + ": " + i.value).join("\n"), sb);
+  const ds = lrow("Description", d.desc, true); box.appendChild(ds.r);
+  all.onclick = () => copyText(["TITLE: " + t.i.value, "CATEGORY: " + cat.i.value, "CONDITION: " + cond.i.value, "BUY IT NOW: $" + bin.i.value, "AUCTION START: $" + auc.i.value, "", "ITEM SPECIFICS:", ...sIn.map(([k, i]) => k + ": " + i.value), "", "DESCRIPTION:", ds.i.value].join("\n"), all);
+  const go = el("a", "btn", "Start a listing on eBay ↗"); go.href = "https://www.ebay.com/sl/prelist/suggest"; go.target = "_blank"; go.rel = "noopener";
+  const r = el("div", "row"); r.append(go, el("span", "note", "Prices: Buy It Now is market +5%, auction start about 60%. Adjust to taste.")); box.appendChild(r);
+}
+
+// ---------- binder ----------
+async function photoThumb() {
+  if (!state.image) return null;
+  try { const b = await loadBitmap(state.image); const k = 220 / Math.max(b.width, b.height); const c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); return c.toDataURL("image/jpeg", 0.7); } catch { return null; }
+}
+async function saveCard(btn) {
+  const c = state.sel; if (!c) return; btn.disabled = true;
+  const mp = mainPrice(c); let value = mp && mp.cur === "USD" ? mp.value : null;
+  if (c.game === "sports" && state.pc && state.pc.prices.length) value = state.pc.prices[0][1];
+  const card = { id: "c" + Date.now().toString(36), game: c.gameName, name: c.name, set: c.set, number: c.number, year: c.year, rarity: c.rarity || c.parallel || "", condition: state.grader ? state.grader + " " + state.grade : state.cond, value, thumb: c.thumb || (await photoThumb()), savedAt: Date.now() };
+  state.binder.push(card);
+  if (!lsSet("cardBinder", state.binder)) { state.binder.pop(); setStatus("This browser's storage is full. Remove some cards or export a CSV first.", true); btn.disabled = false; return; }
+  btn.textContent = "Saved"; renderBinder();
+}
+function renderBinder() {
+  const g = $("binder"); g.replaceChildren();
+  const total = state.binder.reduce((s, c) => s + (num(c.value) || 0), 0); $("total").textContent = total ? money(total) : "$0";
+  if (!state.binder.length) { g.appendChild(el("div", "empty", "No cards saved yet. Scan a card and press Save to binder.")); return; }
+  [...state.binder].reverse().forEach((c) => {
+    const p = el("article", "pocket");
+    if (c.thumb && /^(https:|data:image\/)/.test(c.thumb)) { const i = el("img"); i.src = c.thumb; i.alt = c.name || ""; i.loading = "lazy"; p.appendChild(i); }
+    p.appendChild(el("div", "n", c.name || "Card"));
+    p.appendChild(el("div", "s", [c.year, c.set, c.number, c.condition].filter(Boolean).join(" · ")));
+    const f = el("div", "foot"); f.appendChild(el("span", "p", money(c.value)));
+    const x = el("button", "small", "Remove"); x.type = "button";
+    x.onclick = () => { if (x.dataset.armed !== "1") { x.dataset.armed = "1"; x.textContent = "Sure?"; setTimeout(() => { x.dataset.armed = ""; x.textContent = "Remove"; }, 3000); return; } state.binder = state.binder.filter((b) => b.id !== c.id); lsSet("cardBinder", state.binder); renderBinder(); };
+    f.appendChild(x); p.appendChild(f); g.appendChild(p);
+  });
+}
+$("csvBtn").onclick = () => {
+  const rows = [["Game", "Name", "Set", "Number", "Year", "Rarity/Parallel", "Condition", "Value USD", "Saved"]].concat(state.binder.map((c) => [c.game, c.name, c.set, c.number, c.year, c.rarity, c.condition, c.value ? c.value.toFixed(2) : "", new Date(c.savedAt).toISOString().slice(0, 10)]));
+  const csv = rows.map((r) => r.map((v) => '"' + S(v).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "card-binder.csv"; document.body.appendChild(a); a.click(); a.remove();
+};
+
+// ---------- start ----------
+state.example = true;
+select({ game: "pokemon", gameName: "Pokémon TCG", id: "example", name: "Charizard", set: "Base Set", number: "4/102", year: "1999", rarity: "Rare Holo", image: "https://assets.tcgdex.net/en/base/base1/4/high.webp", thumb: "https://assets.tcgdex.net/en/base/base1/4/low.webp", type: "Fire", supertype: "Pokémon", subtypes: ["Stage 2"], variants: [{ name: "Holofoil", market: 350, low: 200, high: 600, cur: "USD", src: "Example figure" }], url: "" });
+state.example = false;
+renderBinder();
+})();
+</script>
+</body>
+</html>
