@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Card Business Tools</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Business calculators for a card-flipping business. Desktop first: sidebar + wide tables; stacks on phones. */
+:root{
+  --bg:#f3f4f8; --panel:#fff; --ink:#151827; --muted:#5d6280; --line:#dfe2ee;
+  --accent:#4b3bff; --accent-ink:#fff; --good:#0f8a5f; --warn:#b7791f; --bad:#c53030;
+  --foil:linear-gradient(115deg,#ff7ac6,#ffd36e 30%,#7cf2c8 55%,#79a8ff 80%,#c58cff);
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1119;--panel:#181b27;--ink:#eceefa;--muted:#9aa0c0;--line:#2a2e42;--accent:#8b7dff;--accent-ink:#0f1119;--good:#3ccf96;--warn:#f0b54d;--bad:#ff6b6b;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
+.wrap{max-width:1180px;margin:0 auto}
+.topnav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.topnav a{font:600 13px var(--body);padding:7px 12px;border-radius:99px;border:1px solid var(--line);color:var(--ink);text-decoration:none;background:var(--panel)}
+.topnav a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+h1{font:800 clamp(28px,4vw,38px)/1 var(--display);margin:0;letter-spacing:-.02em}
+h1 span{background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font:700 22px/1.2 var(--display);margin:0}
+h3{font:700 16px/1.2 var(--display);margin:0}
+.sub{color:var(--muted);margin:6px 0 20px;max-width:72ch}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;align-items:start}
+.side{position:sticky;top:16px;display:flex;flex-direction:column;gap:6px}
+.side button{all:unset;cursor:pointer;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font:600 14px var(--body);display:flex;flex-direction:column;gap:2px}
+.side button small{font:400 12px var(--body);color:var(--muted)}
+.side button[aria-selected=true]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.side button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:820px){.layout{grid-template-columns:minmax(0,1fr)}.side{position:static;flex-direction:row;overflow-x:auto}.side button{flex:0 0 auto}.side button small{display:none}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:980px){.cols{grid-template-columns:minmax(0,1fr)}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+label,.label{font-size:12px;font-weight:600;color:var(--muted)}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%;min-width:0}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input.num{font-family:var(--mono);text-align:right}
+button{font:600 14px/1 var(--body);border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.small{padding:6px 9px;font-size:12px}
+.note{font-size:12px;color:var(--muted);margin:0}
+.out{border-radius:12px;padding:16px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.big{font:700 34px/1 var(--mono);font-variant-numeric:tabular-nums}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 16px;font-size:14px}
+.kv b{font:700 14px var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+.verdict{font:700 18px var(--display);padding:10px 14px;border-radius:10px}
+.verdict.good{background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
+.verdict.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad)}
+.verdict.warn{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-size:12px;color:var(--muted);text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.m,th.m{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+tr.best td{background:color-mix(in srgb,var(--good) 10%,transparent)}
+.tablewrap{overflow-x:auto}
+.hits td input{padding:7px 9px}
+.pos{color:var(--good)} .neg{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="topnav" aria-label="Pages"><a href="./">Scanner</a><a href="tools.html" class="on">Business tools</a></nav>
+  <h1>Card <span>Business</span> Tools</h1>
+  <p class="sub">Three calculators for the decisions you make every day. Everything you type is remembered in this browser. Fees are estimates you can change under Fee settings.</p>
+
+  <div class="layout">
+    <div class="side" role="tablist" aria-label="Tools">
+      <button role="tab" id="t-offer" aria-controls="p-offer" aria-selected="true">Collection offer<small>What to pay for a lot</small></button>
+      <button role="tab" id="t-profit" aria-controls="p-profit" aria-selected="false">Profit per sale<small>Net after fees, by channel</small></button>
+      <button role="tab" id="t-grade" aria-controls="p-grade" aria-selected="false">Grade or not<small>Is grading worth it?</small></button>
+      <button role="tab" id="t-fees" aria-controls="p-fees" aria-selected="false">Fee settings<small>Platform fee rates</small></button>
+    </div>
+
+    <div>
+      <!-- Collection offer -->
+      <section class="panel" role="tabpanel" id="p-offer" aria-labelledby="t-offer">
+        <div><h2>Collection offer</h2><p class="note">List the cards worth $5 or more with their sold comps, count the rest as bulk, and get the price to offer and the most to pay.</p></div>
+        <div class="cols">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <h3>Hit cards (worth $5+)</h3>
+            <div class="tablewrap"><table class="hits"><thead><tr><th>Card</th><th class="m" style="width:130px">Sold comp ($)</th><th class="m" style="width:70px">Qty</th><th style="width:40px"></th></tr></thead><tbody id="hits"></tbody></table></div>
+            <div><button id="addHit" type="button" class="small">+ Add card</button></div>
+            <h3>Bulk</h3>
+            <div class="grid">
+              <div class="field"><label for="bulkCount">Bulk cards (count)</label><input id="bulkCount" class="num" inputmode="numeric" value="0"></div>
+              <div class="field"><label for="bulkRate">Bulk value per 1,000 ($)</label><input id="bulkRate" class="num" inputmode="decimal" value="6"></div>
+            </div>
+            <h3>Your rules</h3>
+            <div class="grid">
+              <div class="field"><label for="pctOffer">Opening offer (% of market)</label><input id="pctOffer" class="num" inputmode="decimal" value="45"></div>
+              <div class="field"><label for="pctMax">Most you'll pay (% of market)</label><input id="pctMax" class="num" inputmode="decimal" value="60"></div>
+              <div class="field"><label for="sellFee">Avg selling cost (% of sale)</label><input id="sellFee" class="num" inputmode="decimal" value="20"><span class="note">Fees + shipping + supplies</span></div>
+            </div>
+          </div>
+          <div class="out" aria-live="polite">
+            <span class="label">Offer</span><div class="big" id="oOffer">$0</div>
+            <div class="kv">
+              <span>Hits market value</span><b id="oHits">$0</b>
+              <span>Bulk value</span><b id="oBulk">$0</b>
+              <span>Total market value</span><b id="oTotal">$0</b>
+              <span>Most to pay (walk away above)</span><b id="oMax">$0</b>
+              <span>Profit if bought at offer</span><b id="oProfit">$0</b>
+              <span>Profit if bought at max</span><b id="oProfitMax">$0</b>
+            </div>
+            <p class="note">Profit assumes everything sells at comp, minus your selling cost. Real life is slower: if the lot has lots of slow sellers, offer lower.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Profit per sale -->
+      <section class="panel" role="tabpanel" id="p-profit" aria-labelledby="t-profit" hidden>
+        <div><h2>Profit per sale</h2><p class="note">What you actually keep from one sale, and which channel pays best for it.</p></div>
+        <div class="cols">
+          <div class="grid">
+            <div class="field"><label for="pSale">Sale price ($)</label><input id="pSale" class="num" inputmode="decimal" value="25"></div>
+            <div class="field"><label for="pCost">What you paid ($)</label><input id="pCost" class="num" inputmode="decimal" value="10"></div>
+            <div class="field"><label for="pShipIn">Shipping the buyer pays ($)</label><input id="pShipIn" class="num" inputmode="decimal" value="0"></div>
+            <div class="field"><label for="pShipOut">Your postage cost ($)</label><input id="pShipOut" class="num" inputmode="decimal" value="1"></div>
+            <div class="field"><label for="pSupply">Supplies ($)</label><input id="pSupply" class="num" inputmode="decimal" value="0.35"><span class="note">Sleeve, top loader, envelope</span></div>
+            <div class="field"><label for="pChan">Channel</label><select id="pChan"></select></div>
+          </div>
+          <div class="out" aria-live="polite">
+            <span class="label">You keep</span><div class="big" id="pNet">$0</div>
+            <div class="kv">
+              <span>Platform fees</span><b id="pFees">$0</b>
+              <span>Profit margin (of sale)</span><b id="pMargin">0%</b>
+              <span>Return on what you paid</span><b id="pRoi">0%</b>
+              <span>Break-even sale price</span><b id="pBreak">$0</b>
+            </div>
+          </div>
+        </div>
+        <div><h3>Every channel for this sale</h3></div>
+        <div class="tablewrap"><table><thead><tr><th>Channel</th><th class="m">Fees</th><th class="m">You keep</th><th class="m">Margin</th></tr></thead><tbody id="pTable"></tbody></table></div>
+      </section>
+
+      <!-- Grade or not -->
+      <section class="panel" role="tabpanel" id="p-grade" aria-labelledby="t-grade" hidden>
+        <div><h2>Grade or not</h2><p class="note">Compares selling the card raw today with grading it and selling the slab. Be honest about the chances: most raw cards are not PSA 10s.</p></div>
+        <div class="cols">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="grid">
+              <div class="field"><label for="gRaw">Raw sold value ($)</label><input id="gRaw" class="num" inputmode="decimal" value="40"></div>
+              <div class="field"><label for="gFee">Grading fee per card ($)</label><input id="gFee" class="num" inputmode="decimal" value="25"></div>
+              <div class="field"><label for="gShip">Shipping + insurance per card ($)</label><input id="gShip" class="num" inputmode="decimal" value="4"></div>
+              <div class="field"><label for="gSell">Selling cost (% of sale)</label><input id="gSell" class="num" inputmode="decimal" value="14"></div>
+            </div>
+            <div class="tablewrap"><table><thead><tr><th>Grade</th><th class="m">Chance (%)</th><th class="m">Sold value ($)</th></tr></thead><tbody>
+              <tr><td>10</td><td><input id="g10p" class="num" inputmode="decimal" value="30"></td><td><input id="g10v" class="num" inputmode="decimal" value="200"></td></tr>
+              <tr><td>9</td><td><input id="g9p" class="num" inputmode="decimal" value="50"></td><td><input id="g9v" class="num" inputmode="decimal" value="70"></td></tr>
+              <tr><td>8 or lower</td><td><input id="g8p" class="num" inputmode="decimal" value="20"></td><td><input id="g8v" class="num" inputmode="decimal" value="35"></td></tr>
+            </tbody></table></div>
+            <p class="note" id="gSum"></p>
+          </div>
+          <div class="out" aria-live="polite">
+            <div class="verdict" id="gVerdict">—</div>
+            <div class="kv">
+              <span>Sell raw: you keep</span><b id="gRawNet">$0</b>
+              <span>Grade: expected you keep</span><b id="gGradeNet">$0</b>
+              <span>Expected gain from grading</span><b id="gGain">$0</b>
+              <span>PSA 10 minus raw, vs 3× fee rule</span><b id="gRule">—</b>
+            </div>
+            <p class="note">Grading also ties up your cash for weeks or months. Only grade with money you won't need for buying.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Fee settings -->
+      <section class="panel" role="tabpanel" id="p-fees" aria-labelledby="t-fees" hidden>
+        <div><h2>Fee settings</h2><p class="note">Approximate rates. Platforms change fees, so check them now and then and update here. Used by Profit per sale.</p></div>
+        <div class="tablewrap"><table><thead><tr><th>Channel</th><th class="m">% of sale</th><th class="m">Fixed per order ($)</th></tr></thead><tbody id="feeTable"></tbody></table></div>
+        <div><button id="resetFees" type="button" class="small">Reset to defaults</button></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const n = (v) => { const x = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return Number.isFinite(x) ? x : 0; };
+const money = (v) => (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : 0) + "%";
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const sign = (node, v) => { node.classList.toggle("pos", v > 0); node.classList.toggle("neg", v < 0); };
+
+// ---------- tabs ----------
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function show(id) {
+  tabs.forEach((t) => { const on = t.id === id; t.setAttribute("aria-selected", on); $(t.getAttribute("aria-controls")).hidden = !on; });
+  lsSet("tools.tab", id);
+}
+tabs.forEach((t) => t.addEventListener("click", () => show(t.id)));
+show(lsGet("tools.tab", "t-offer"));
+
+// ---------- remembered inputs ----------
+const saved = lsGet("tools.inputs", {});
+document.querySelectorAll("input[id]").forEach((i) => { if (saved[i.id] != null) i.value = saved[i.id]; i.addEventListener("input", () => { saved[i.id] = i.value; lsSet("tools.inputs", saved); }); });
+
+// ---------- fees ----------
+const DEFAULT_FEES = [
+  { name: "eBay", pct: 13.25, fixed: 0.4 },
+  { name: "TCGplayer", pct: 13.25, fixed: 0.3 },
+  { name: "Whatnot", pct: 10.9, fixed: 0.3 },
+  { name: "Mercari", pct: 12.9, fixed: 0.5 },
+  { name: "Facebook / local cash", pct: 0, fixed: 0 },
+  { name: "Card show (cash)", pct: 0, fixed: 0 },
+];
+let fees = lsGet("tools.fees", null) || DEFAULT_FEES.map((f) => ({ ...f }));
+function renderFees() {
+  const tb = $("feeTable"); tb.replaceChildren();
+  fees.forEach((f, i) => {
+    const tr = el("tr"); tr.appendChild(el("td", null, f.name));
+    ["pct", "fixed"].forEach((k) => { const td = el("td"); const inp = el("input", "num"); inp.inputMode = "decimal"; inp.value = f[k]; inp.setAttribute("aria-label", f.name + (k === "pct" ? " percent fee" : " fixed fee")); inp.addEventListener("input", () => { fees[i][k] = n(inp.value); lsSet("tools.fees", fees); calcProfit(); }); td.appendChild(inp); tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  const sel = $("pChan"); const cur = sel.value || lsGet("tools.chan", "eBay"); sel.replaceChildren();
+  fees.forEach((f) => { const o = el("option", null, f.name); o.value = f.name; sel.appendChild(o); });
+  sel.value = fees.some((f) => f.name === cur) ? cur : fees[0].name;
+}
+$("resetFees").onclick = () => { fees = DEFAULT_FEES.map((f) => ({ ...f })); lsSet("tools.fees", fees); renderFees(); calcProfit(); };
+const feeOf = (f, total) => (total > 0 ? total * f.pct / 100 + f.fixed : 0);
+
+// ---------- collection offer ----------
+let hits = lsGet("tools.hits", [{ name: "", comp: "", qty: 1 }]);
+function renderHits() {
+  const tb = $("hits"); tb.replaceChildren();
+  hits.forEach((h, i) => {
+    const tr = el("tr");
+    const mk = (key, cls, label, mode) => { const td = el("td"); const inp = el("input", cls); inp.value = h[key]; inp.setAttribute("aria-label", label + " row " + (i + 1)); if (mode) inp.inputMode = mode; inp.addEventListener("input", () => { hits[i][key] = inp.value; lsSet("tools.hits", hits); calcOffer(); }); td.appendChild(inp); return td; };
+    tr.append(mk("name", "", "Card", null), mk("comp", "num", "Sold comp", "decimal"), mk("qty", "num", "Quantity", "numeric"));
+    const td = el("td"); const x = el("button", "small", "×"); x.type = "button"; x.setAttribute("aria-label", "Remove row " + (i + 1)); x.onclick = () => { hits.splice(i, 1); if (!hits.length) hits.push({ name: "", comp: "", qty: 1 }); lsSet("tools.hits", hits); renderHits(); calcOffer(); }; td.appendChild(x); tr.appendChild(td);
+    tb.appendChild(tr);
+  });
+}
+$("addHit").onclick = () => { hits.push({ name: "", comp: "", qty: 1 }); lsSet("tools.hits", hits); renderHits(); const ins = $("hits").querySelectorAll("tr:last-child input"); if (ins[0]) ins[0].focus(); };
+function calcOffer() {
+  const hv = hits.reduce((s, h) => s + n(h.comp) * (h.qty === "" ? 1 : n(h.qty)), 0);
+  const bv = n($("bulkCount").value) / 1000 * n($("bulkRate").value);
+  const total = hv + bv, offer = total * n($("pctOffer").value) / 100, max = total * n($("pctMax").value) / 100;
+  const keep = total * (1 - n($("sellFee").value) / 100);
+  $("oHits").textContent = money(hv); $("oBulk").textContent = money(bv); $("oTotal").textContent = money(total);
+  $("oOffer").textContent = money(Math.floor(offer)); $("oMax").textContent = money(Math.floor(max));
+  const p1 = keep - Math.floor(offer), p2 = keep - Math.floor(max);
+  $("oProfit").textContent = money(p1); sign($("oProfit"), p1); $("oProfitMax").textContent = money(p2); sign($("oProfitMax"), p2);
+}
+
+// ---------- profit per sale ----------
+function calcProfit() {
+  const sale = n($("pSale").value), cost = n($("pCost").value), shipIn = n($("pShipIn").value), shipOut = n($("pShipOut").value), sup = n($("pSupply").value);
+  const row = (f) => { const fee = feeOf(f, sale + shipIn); const net = sale + shipIn - fee - shipOut - sup - cost; return { f, fee, net, margin: sale > 0 ? net / sale * 100 : 0 }; };
+  const all = fees.map(row); const cur = all.find((r) => r.f.name === $("pChan").value) || all[0];
+  lsSet("tools.chan", cur.f.name);
+  $("pNet").textContent = money(cur.net); sign($("pNet"), cur.net);
+  $("pFees").textContent = money(cur.fee); $("pMargin").textContent = pct(cur.margin);
+  $("pRoi").textContent = cost > 0 ? pct(cur.net / cost * 100) : "—";
+  const rate = cur.f.pct / 100; const be = rate < 1 ? (cost + shipOut + sup + cur.f.fixed - shipIn * (1 - rate)) / (1 - rate) : 0;
+  $("pBreak").textContent = money(Math.max(0, be));
+  const best = Math.max(...all.map((r) => r.net));
+  const tb = $("pTable"); tb.replaceChildren();
+  all.forEach((r) => { const tr = el("tr", r.net === best ? "best" : ""); tr.appendChild(el("td", null, r.f.name + (r.net === best ? "  (best)" : ""))); [money(r.fee), money(r.net), pct(r.margin)].forEach((v) => tr.appendChild(el("td", "m", v))); tb.appendChild(tr); });
+}
+$("pChan").addEventListener("change", calcProfit);
+
+// ---------- grade or not ----------
+function calcGrade() {
+  const raw = n($("gRaw").value), fee = n($("gFee").value), ship = n($("gShip").value), sell = n($("gSell").value) / 100;
+  const p = [n($("g10p").value), n($("g9p").value), n($("g8p").value)], v = [n($("g10v").value), n($("g9v").value), n($("g8v").value)];
+  const ps = p.reduce((a, b) => a + b, 0);
+  $("gSum").textContent = ps === 100 ? "Chances add up to 100%." : "Chances add up to " + ps + "%. They should add up to 100%.";
+  $("gSum").style.color = ps === 100 ? "" : "var(--bad)";
+  const ev = ps > 0 ? p.reduce((s, x, i) => s + x / ps * v[i], 0) : 0;
+  const rawNet = raw * (1 - sell), gradeNet = ev * (1 - sell) - fee - ship, gain = gradeNet - rawNet;
+  $("gRawNet").textContent = money(rawNet); $("gGradeNet").textContent = money(gradeNet); $("gGain").textContent = money(gain); sign($("gGain"), gain);
+  const spread = v[0] - raw, ok = spread >= 3 * fee;
+  $("gRule").textContent = money(spread) + (ok ? " ✓ passes" : " ✗ fails");
+  const vd = $("gVerdict");
+  if (gain > fee && ok) { vd.textContent = "Grade it"; vd.className = "verdict good"; }
+  else if (gain > 0) { vd.textContent = "Borderline: only if it's flawless"; vd.className = "verdict warn"; }
+  else { vd.textContent = "Sell it raw"; vd.className = "verdict bad"; }
+}
+
+// ---------- wire up ----------
+document.addEventListener("input", (e) => {
+  if (e.target.closest("#p-offer")) calcOffer();
+  if (e.target.closest("#p-profit")) calcProfit();
+  if (e.target.closest("#p-grade")) calcGrade();
+});
+renderFees(); renderHits(); calcOffer(); calcProfit(); calcGrade();
+})();
+</script>
+</body>
+</html>

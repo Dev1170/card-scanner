@@ -19,6 +19,15 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 .myprice{max-width:360px;margin-top:12px}
+.topnav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.topnav a{font:600 13px var(--body);padding:7px 12px;border-radius:99px;border:1px solid var(--line);color:var(--ink);text-decoration:none;background:var(--panel)}
+.topnav a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.gbox{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.gbox .guess{font:600 16px var(--body);overflow-wrap:anywhere}
+.gbox ul{margin:0;padding-left:18px;font-size:13px}
+.gbox li{margin:2px 0;overflow-wrap:anywhere}
+button.google{background:#fff;color:#1f1f1f;border-color:#dadce0;justify-content:center}
+@media (prefers-color-scheme:dark){button.google{background:#202124;color:#e8eaed;border-color:#5f6368}}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
 .wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
@@ -103,8 +112,9 @@ details summary{cursor:pointer;font-size:13px;color:var(--muted)}
 <body>
 <div class="wrap">
   <header>
+    <nav class="topnav" aria-label="Pages"><a href="./" class="on">Scanner</a><a href="tools.html">Business tools</a></nav>
     <h1>Card <span>Scan</span> &amp; Price</h1>
-    <p class="sub">Point your camera at a card or drop in a photo. It reads the card's text on your device, matches it against free card databases, and shows current market prices and a ready-to-paste eBay listing. Pokémon, Magic and Yu-Gi-Oh are priced automatically; sports cards get a confirm step and sold-listing links.</p>
+    <p class="sub">Point your camera at a card or drop in a photo. It reads the card's text on your device, matches it against free card databases, and shows current market prices and a ready-to-paste eBay listing. Pokémon, Magic and Yu-Gi-Oh are priced automatically. Sports cards and every other game (One Piece, Lorcana and more) get a confirm step, sold-listing links and Google Lens.</p>
   </header>
 
   <section class="bay">
@@ -121,6 +131,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--muted)}
         <button id="fileBtn" type="button">Upload photo</button>
         <input type="file" id="file" accept="image/*" capture="environment">
       </div>
+      <button id="lensBtn" type="button" class="google" disabled title="Computer: copies the photo and opens Google Lens (press Ctrl+V). Phone: opens the share menu (pick Google).">Identify any card with Google Lens ↗</button>
       <div class="field">
         <label class="label" for="game">Card type</label>
         <select id="game">
@@ -129,6 +140,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--muted)}
           <option value="mtg">Magic: The Gathering</option>
           <option value="ygo">Yu-Gi-Oh!</option>
           <option value="sports">Sports card</option>
+          <option value="other">Other card (One Piece, Lorcana, etc.)</option>
         </select>
       </div>
       <button id="scanBtn" type="button" class="primary grow" disabled>Read &amp; match card</button>
@@ -166,13 +178,18 @@ details summary{cursor:pointer;font-size:13px;color:var(--muted)}
         <div class="total" id="total">$0</div>
       </div>
     </div>
-    <div class="row"><button id="csvBtn" type="button" class="small">Export CSV</button></div>
+    <div class="row"><button id="csvBtn" type="button" class="small">Export CSV for the tracker</button></div>
     <div class="bgrid" id="binder"></div>
   </section>
 
   <details>
-    <summary>Settings: PriceCharting API key (optional, for live sports-card prices)</summary>
+    <summary>Settings: Google Vision and PriceCharting keys (optional)</summary>
     <div class="field" style="margin-top:8px;max-width:520px">
+      <label class="label" for="gvKey">Google Cloud Vision API key</label>
+      <input type="password" id="gvKey" placeholder="Paste your key (console.cloud.google.com, Cloud Vision API)">
+      <p class="note">With a key, scans use Google to read the card and name it automatically. It's much more accurate than the built-in reader and works on any card. Google gives 1,000 scans a month free. Stored only in this browser.</p>
+    </div>
+    <div class="field" style="margin-top:12px;max-width:520px">
       <label class="label" for="pcKey">PriceCharting API token</label>
       <input type="password" id="pcKey" placeholder="Paste your token (pricecharting.com/api-documentation)">
       <p class="note">Stored only in this browser. Without it, sports cards show sold-listing links instead of live prices.</p>
@@ -198,6 +215,8 @@ function lev(a, b) { a = a.toLowerCase(); b = b.toLowerCase(); const m = a.lengt
 
 const state = { image: null, imageUrl: null, cands: [], sel: null, cond: "NM", grader: "", grade: "", variant: 0, binder: lsGet("cardBinder", []) };
 $("pcKey").value = lsGet("pcKey", "");
+$("gvKey").value = lsGet("gvKey", "");
+$("gvKey").addEventListener("change", () => lsSet("gvKey", $("gvKey").value.trim()));
 $("pcKey").addEventListener("change", () => lsSet("pcKey", $("pcKey").value.trim()));
 
 // ---------- camera & photos ----------
@@ -233,9 +252,9 @@ function capture() {
 }
 function setImage(blob) {
   if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
-  state.image = blob; state.imageUrl = URL.createObjectURL(blob);
+  state.image = blob; state.imageUrl = URL.createObjectURL(blob); state.google = null;
   const img = $("photo"); img.src = state.imageUrl; img.hidden = false; $("viewerMsg").hidden = true;
-  $("scanBtn").disabled = false; setStatus("Photo ready. Press Read & match card.");
+  $("scanBtn").disabled = false; $("lensBtn").disabled = false; setStatus("Photo ready. Press Read & match card.");
 }
 $("camBtn").onclick = startCamera;
 $("snapBtn").onclick = capture;
@@ -282,6 +301,59 @@ async function readCard(blob) {
   }
   progress(null);
   return out;
+}
+
+// ---------- Google (Lens for anyone; Cloud Vision with a key) ----------
+async function shrink(blob, max) {
+  const b = await loadBitmap(blob); const k = Math.min(1, max / Math.max(b.width, b.height));
+  const c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+  c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+  return await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+}
+// Google blocks direct uploads from other sites, so: phone = share sheet (pick Google / Lens);
+// computer = copy the photo, open Google's "Search any image with Google Lens" box, press Ctrl+V.
+async function openLens() {
+  if (!state.image) return;
+  const b = await loadBitmap(state.image); const k = Math.min(1, 1600 / Math.max(b.width, b.height));
+  const c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+  c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+  const png = await new Promise((res) => c.toBlob(res, "image/png"));
+  const file = new File([png], "card.png", { type: "image/png" });
+  const phone = matchMedia("(pointer: coarse)").matches;
+  if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); setStatus("In the share menu, pick Google (or Google Lens) to identify the card."); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  let copied = false;
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); copied = true; } catch {}
+  window.open("https://www.google.com/?olud", "_blank", "noopener");
+  setStatus(copied ? "Photo copied. In the Google tab, press Ctrl+V (Cmd+V on Mac) to search it with Google Lens." : "Google Lens opened in a new tab. Drag your card photo into the box there.");
+}
+$("lensBtn").onclick = () => openLens().catch(() => setStatus("Couldn't open Google Lens from this browser. Try Chrome.", true));
+const stripTags = (h) => S(new DOMParser().parseFromString(String(h || ""), "text/html").body.textContent);
+async function googleRead(blob, key) {
+  const small = await shrink(blob, 1600);
+  const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(small); });
+  setStatus("Reading the card with Google…"); progress(0.5);
+  const resp = await fetch("https://vision.googleapis.com/v1/images:annotate?key=" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requests: [{ image: { content: b64 }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }, { type: "WEB_DETECTION", maxResults: 10 }] }] }) });
+  const j = await resp.json().catch(() => ({})); progress(null);
+  const r = (j.responses || [])[0] || {};
+  if (!resp.ok || j.error || r.error) throw new Error("vision:" + ((j.error || r.error || {}).message || resp.status));
+  const fta = r.fullTextAnnotation || {}; const page = (fta.pages || [])[0] || {}; const H = page.height || 1;
+  const top = [], bottom = [];
+  for (const bl of page.blocks || []) {
+    const txt = (bl.paragraphs || []).map((pp) => (pp.words || []).map((w) => (w.symbols || []).map((x) => x.text).join("")).join(" ")).join("\n");
+    const ys = ((bl.boundingBox || {}).vertices || []).map((v) => v.y || 0); const y = ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length / H : 0.5;
+    if (y < 0.22) top.push(txt); else if (y > 0.8) bottom.push(txt);
+  }
+  const web = r.webDetection || {};
+  const g = {
+    best: S(((web.bestGuessLabels || [])[0] || {}).label),
+    entities: (web.webEntities || []).filter((e) => e.description).slice(0, 8).map((e) => e.description),
+    pages: (web.pagesWithMatchingImages || []).filter((x) => /^https:\/\//.test(x.url || "")).slice(0, 4).map((x) => ({ title: stripTags(x.pageTitle) || x.url, url: x.url })),
+  };
+  const extra = [g.best, ...g.entities, ...g.pages.map((x) => x.title)].join("\n");
+  return { text: { top: top.join("\n"), bottom: bottom.join("\n"), full: (fta.text || "") + "\n" + extra }, google: g };
 }
 
 // ---------- parsing helpers ----------
@@ -462,10 +534,23 @@ function sportsGuess(t) {
   return { game: "sports", gameName: "Sports card", id: "s" + Date.now(), name: nameLine, set: brand, number, year, parallel, sport, rookie, team: "", variants: [], image: null };
 }
 
+// ---------- Other games (no free price database: confirm step + links) ----------
+const OTHER = { "One Piece": /one piece|\b(OP|ST|EB|PRB)\d{2}-\d{3}\b/i, "Disney Lorcana": /lorcana|ravensburger/i, "Dragon Ball Super": /dragon ball/i, "Digimon": /digimon|\b(BT|EX)\d{1,2}-\d{3}\b/i, "Flesh and Blood": /flesh and blood|legend story/i, "Star Wars Unlimited": /star wars unlimited/i, "Weiss Schwarz": /weiss schwarz/i, "Union Arena": /union arena/i, "MetaZoo": /metazoo/i, "Garbage Pail Kids": /garbage pail/i, "Marvel": /\bmarvel\b/i };
+function otherGuess(t, tcg) {
+  const all = t.top + "\n" + t.full + "\n" + t.bottom;
+  const game = tcg || Object.keys(OTHER).find((k) => OTHER[k].test(all)) || "";
+  const number = (all.match(/\b([A-Z]{1,4}\d{0,2}-\d{2,3}|\d{1,3}\s*\/\s*\d{2,3})\b/) || [])[1] || "";
+  const year = (all.match(/\b(19[5-9]\d|20[0-3]\d)\b/) || [])[1] || "";
+  const rarity = (all.match(/\b(Secret Rare|Super Rare|Enchanted|Legendary|Rare|Uncommon|Common|SEC|SR|SP)\b/) || [])[1] || "";
+  return { game: "other", gameName: "Trading card", tcg: game, id: "o" + Date.now(), name: (nameLines(t.top)[0] || "").replace(/\s*\b\d{2,3}\s?HP\b.*$/i, ""), set: "", number: number.replace(/\s+/g, ""), year, rarity, variants: [], image: null };
+}
+const generic = (c) => !!c && (c.game === "sports" || c.game === "other");
+
 // ---------- matching flow ----------
 function detectGame(t) {
   const all = (t.top + "\n" + t.full + "\n" + t.bottom);
   if (/\b[A-Z0-9]{3,4}-(EN|E)?\d{3}\b/.test(all.toUpperCase()) || /\b(ATK|DEF)\s*\/?\s*\d/i.test(all) || /\[(spellcaster|warrior|dragon|fiend|machine|beast|zombie)/i.test(all)) return "ygo";
+  if (Object.values(OTHER).some((r) => r.test(all))) return "other";
   if (/\bHP\s?\d{2,3}\b|\b\d{2,3}\s?HP\b|weakness|resistance|retreat|pok[eé]mon|evolves from/i.test(all)) return "pokemon";
   if (/\b(creature|instant|sorcery|enchantment|artifact|planeswalker|legendary)\b|wizards of the coast|\btm\s*&\s*©/i.test(all) && !/pok[eé]mon/i.test(all)) return "mtg";
   if (Object.values(SPORTS).some((r) => r.test(all)) || BRANDS.some((b) => all.toLowerCase().includes(b.toLowerCase()))) return "sports";
@@ -475,21 +560,31 @@ function detectGame(t) {
 async function matchFromText(t) {
   let g = $("game").value; if (g === "auto") g = detectGame(t);
   const order = g ? [g] : ["pokemon", "mtg", "ygo"];
+  down = "";
   for (const game of order) {
-    setStatus("Looking up the card in the " + ({ pokemon: "Pokémon", mtg: "Magic", ygo: "Yu-Gi-Oh!", sports: "sports" })[game] + " database…");
+    setStatus("Looking up the card in the " + ({ pokemon: "Pokémon", mtg: "Magic", ygo: "Yu-Gi-Oh!", sports: "sports", other: "trading card" })[game] + " database…");
     if (game === "sports") return [sportsGuess(t)];
+    if (game === "other") return [otherGuess(t)];
     let list = [];
     try { list = game === "pokemon" ? await pokemonMatch(t) : game === "mtg" ? await mtgMatch(t) : await ygoMatch(t); }
-    catch (e) { setStatus("The card database didn't answer. Check your connection and try again.", true); }
+    catch (e) { down = game; }
     if (list.length) return list;
   }
+  // A known game whose database found nothing (or is down) stays that game: confirm step + links, never "sports".
+  if (g && g !== "sports") return [otherGuess(t, ({ pokemon: "Pokémon", mtg: "Magic: The Gathering", ygo: "Yu-Gi-Oh!" })[g] || "")];
   return [sportsGuess(t)];
 }
+let down = "";
 let busy = false;
 async function scan() {
   if (!state.image || busy) return; busy = true; $("scanBtn").disabled = true;
   try {
-    const t = await readCard(state.image);
+    let t = null; state.google = null; const gk = lsGet("gvKey", "");
+    if (gk) {
+      try { const g = await googleRead(state.image, gk); t = g.text; state.google = g.google; }
+      catch (e) { progress(null); setStatus("Google didn't answer (" + String(e.message).replace(/^vision:/, "") + "). Using the built-in reader instead.", true); await sleep(1500); }
+    }
+    if (!t) t = await readCard(state.image);
     $("ocrText").value = ["[top]", t.top.trim(), "[bottom]", t.bottom.trim(), "[full]", t.full.trim()].join("\n");
     await runMatch(t);
   } catch (e) {
@@ -506,7 +601,8 @@ function parseOcrBox() {
 async function runMatch(t) {
   const list = await matchFromText(t);
   showCands(list);
-  if (list[0] && list[0].game === "sports") setStatus("Sports card: check the details on the right, then use the sold-listing links.");
+  if (down) setStatus("The " + ({ pokemon: "Pokémon", mtg: "Magic", ygo: "Yu-Gi-Oh!" })[down] + " card database isn't answering right now, so there's no automatic price. Check the details, use the sold-listing links, and type the price in Your price.", true);
+  else if (list[0] && generic(list[0])) setStatus((list[0].game === "sports" ? "Sports card" : "Card") + ": check the details on the right, then use the sold-listing links." + (state.google ? "" : " Not sure what it is? Press Identify any card with Google Lens."));
   else if (list.length) setStatus(list.length > 1 ? "Found " + list.length + " possible matches. The best one is selected; tap another if it's wrong." : "Matched.");
   else setStatus("No match found. Edit the text read from the card, or search by name.", true);
 }
@@ -520,6 +616,7 @@ async function manual() {
   try {
     let list = [];
     if (g === "sports") list = [Object.assign(sportsGuess({ top: q, full: q, bottom: "" }), { name: q })];
+    else if (g === "other") { const o = otherGuess({ top: q, full: q, bottom: "" }); list = [Object.assign(o, { name: (o.number ? q.replace(o.number, "") : q).replace(/\s+/g, " ").trim() || q })]; }
     else for (const game of g ? [g] : ["pokemon", "mtg", "ygo"]) {
       try { list = game === "pokemon" ? await pokemonSearch(q) : game === "mtg" ? await mtgSearch(q) : await ygoSearch(q); } catch {}
       if (list.length) break;
@@ -557,7 +654,7 @@ function mainPrice(c) {
 // Price used for the listing and binder: your own sold price wins, then live sports prices, then market.
 function basePrice(c) {
   if (num(state.myPrice)) return state.myPrice;
-  if (c.game === "sports" && state.pc && state.pc.prices.length) return state.pc.prices[0][1];
+  if (generic(c) && state.pc && state.pc.prices.length) return state.pc.prices[0][1];
   const mp = mainPrice(c); return mp && mp.cur === "USD" ? mp.value : null;
 }
 function myPriceBox() {
@@ -571,12 +668,12 @@ function myPriceBox() {
 // ---------- result ----------
 function select(c) {
   state.sel = c; state.variant = Math.max(0, c.variants.findIndex((v) => v.cur === "USD"));
-  if (c.game === "sports") state.pc = null;
+  if (generic(c)) state.pc = null;
   state.myPrice = null;
   renderResult();
 }
 function linkSet(c) {
-  const q = c.game === "sports" ? [c.year, c.set, c.name, c.number ? "#" + c.number : "", c.parallel].filter(Boolean).join(" ") : [c.name, c.set, c.game === "pokemon" ? c.number.split("/")[0] : c.number].filter(Boolean).join(" ");
+  const q = c.game === "sports" ? [c.year, c.set, c.name, c.number ? "#" + c.number : "", c.parallel].filter(Boolean).join(" ") : c.game === "other" ? [c.tcg, c.name, c.set, c.number].filter(Boolean).join(" ") : [c.name, c.set, c.game === "pokemon" ? c.number.split("/")[0] : c.number].filter(Boolean).join(" ");
   const g = state.grader ? " " + state.grader + " " + state.grade : "";
   const e = encodeURIComponent(q + g);
   const L = [["eBay sold", "https://www.ebay.com/sch/i.html?_nkw=" + e + "&LH_Sold=1&LH_Complete=1"], ["130point", "https://130point.com/sales/?search=" + e], [c.game === "sports" ? "SportsCardsPro" : "PriceCharting", (c.game === "sports" ? "https://www.sportscardspro.com/search-products?type=prices&q=" : "https://www.pricecharting.com/search-products?type=prices&q=") + encodeURIComponent(q)]];
@@ -606,6 +703,22 @@ function renderResult() {
   ht.appendChild(chips);
   head.appendChild(ht); box.appendChild(head);
 
+  if (state.google && (state.google.best || state.google.pages.length)) {
+    const gb = el("div", "gbox"); gb.appendChild(el("span", "label", "Google identified this as"));
+    if (state.google.best) gb.appendChild(el("div", "guess", state.google.best));
+    if (state.google.pages.length) { const ul = el("ul"); state.google.pages.forEach((pg) => { const li = el("li"); const a = el("a", null, pg.title); a.href = pg.url; a.target = "_blank"; a.rel = "noopener"; li.appendChild(a); ul.appendChild(li); }); gb.append(el("span", "note", "Pages showing this card (their listing titles are a good guide):"), ul); }
+    const gr = el("div", "row");
+    if (state.google.best) { const sb = el("button", "small", "Search this name"); sb.type = "button"; sb.onclick = () => { $("manual").value = state.google.best; manual(); }; gr.appendChild(sb); }
+    const lb = el("button", "small", "Open in Google Lens ↗"); lb.type = "button"; lb.onclick = () => openLens(); gr.appendChild(lb);
+    gb.appendChild(gr); box.appendChild(gb);
+  }
+  if (c.game === "other") {
+    box.appendChild(el("p", "note", "Read from the card. Fix anything that's wrong; the links and listing update as you type."));
+    const g = el("div", "grid2"); const upd = () => { renderLinks(); renderListing(); };
+    g.append(field("Card name", c.name, (v) => { c.name = v; upd(); }), field("Game", c.tcg, (v) => { c.tcg = v; upd(); }), field("Set", c.set, (v) => { c.set = v; upd(); }),
+      field("Card #", c.number, (v) => { c.number = v; upd(); }), field("Year", c.year, (v) => { c.year = v; upd(); }), field("Rarity", c.rarity, (v) => { c.rarity = v; upd(); }));
+    box.appendChild(g);
+  }
   if (c.game === "sports") {
     box.appendChild(el("p", "note", "Read from the card text. Fix anything that's wrong; the links and listing update as you type."));
     const g = el("div", "grid2");
@@ -653,13 +766,13 @@ function renderLinks() {
 function renderPrices() {
   const c = state.sel, b = $("pricesBox"); if (!b) return; b.replaceChildren();
   const grid = el("div", "prices");
-  if (c.game === "sports") {
+  if (generic(c)) {
     const key = lsGet("pcKey", "");
     if (state.pc && state.pc.prices) {
       state.pc.prices.forEach(([k, v], i) => { const t = el("div", "price" + (i === 0 ? " main" : "")); t.append(el("span", "label", k), el("span", "v", money(v))); grid.appendChild(t); });
       b.appendChild(grid); b.appendChild(el("p", "note", "PriceCharting: " + S(state.pc.title)));
     } else {
-      b.appendChild(el("p", "note", key ? "Press Get live prices to look this card up on PriceCharting." : "There's no free price database for sports cards. Use the sold-listing links below, or add a PriceCharting API token in Settings for live prices."));
+      b.appendChild(el("p", "note", key ? "Press Get live prices to look this card up on PriceCharting." : "There's no free price database for " + (c.game === "sports" ? "sports cards" : "this game") + ". Use the sold-listing links below and type what it sold for in Your price, or add a PriceCharting API token in Settings for live prices."));
     }
     if (key) { const btn = el("button", "small", state.pc ? "Refresh live prices" : "Get live prices"); btn.type = "button"; btn.onclick = () => pcLookup(btn); b.appendChild(btn); }
     b.appendChild(myPriceBox());
@@ -717,6 +830,10 @@ function listingData() {
     title = fit80([c.year, c.set, c.name, c.number ? "#" + c.number : "", c.parallel, c.rookie ? "RC Rookie" : "", graded, c.team]);
     category = "Sports Mem, Cards & Fan Shop > Sports Trading Cards > Trading Card Singles";
     specs = { "Sport": c.sport, "Player/Athlete": c.name, "Team": c.team, "Manufacturer": (c.set || "").split(" ")[0], "Set": [c.year, c.set].filter(Boolean).join(" "), "Card Number": c.number, "Season": c.year, "Parallel/Variety": c.parallel, "Features": [c.rookie ? "Rookie" : "", c.parallel].filter(Boolean).join(", "), "Graded": state.grader ? "Yes" : "No", "Professional Grader": state.grader, "Grade": state.grade, "Card Condition": state.grader ? "" : COND[state.cond].label, "Autographed": /auto/i.test(c.parallel || "") ? "Yes" : "No", "Original/Licensed Reprint": "Original", "Card Size": "Standard" };
+  } else if (c.game === "other") {
+    title = fit80([c.tcg, c.name, c.number, c.set, c.rarity, graded || COND[state.cond].short, c.year]);
+    category = "Toys & Hobbies > Collectible Card Games > CCG Individual Cards";
+    specs = { "Game": c.tcg, "Card Name": c.name, "Set": c.set, "Card Number": c.number, "Rarity": c.rarity, "Graded": state.grader ? "Yes" : "No", "Professional Grader": state.grader, "Grade": state.grade, "Card Condition": state.grader ? "" : COND[state.cond].label, "Language": "English", "Year Manufactured": c.year };
   } else {
     const fin = c.variants[state.variant] && c.variants[state.variant].cur === "USD" ? c.variants[state.variant].name : "";
     const finish = /foil|holo/i.test(fin) && !/non-?foil/i.test(fin) ? fin : "";
@@ -730,7 +847,7 @@ function listingData() {
     specs = common;
   }
   const condLine = state.grader ? "Graded " + graded.trim() + "." : COND[state.cond].label + " condition. Please see photos for exact condition.";
-  desc = [[c.year, c.gameName === "Sports card" ? "" : c.gameName, c.set, c.name, c.number ? "#" + c.number.replace(/^#/, "") : "", c.rarity, c.parallel].filter(Boolean).join(" ") + ".", condLine, "Card pictured is the card you receive. Ships in a penny sleeve and top loader."].join("\n");
+  desc = [[c.year, c.gameName === "Sports card" ? "" : c.tcg || c.gameName, c.set, c.name, c.number ? "#" + c.number.replace(/^#/, "") : "", c.rarity, c.parallel].filter(Boolean).join(" ") + ".", condLine, "Card pictured is the card you receive. Ships in a penny sleeve and top loader."].join("\n");
   return { title, category, condition: condText, bin, auction, specs, desc };
 }
 function copyText(text, btn) {
@@ -773,7 +890,7 @@ async function photoThumb() {
 async function saveCard(btn) {
   const c = state.sel; if (!c) return; btn.disabled = true;
   const value = basePrice(c);
-  const card = { id: "c" + Date.now().toString(36), game: c.gameName, name: c.name, set: c.set, number: c.number, year: c.year, rarity: c.rarity || c.parallel || "", condition: state.grader ? state.grader + " " + state.grade : state.cond, value, thumb: c.thumb || (await photoThumb()), savedAt: Date.now() };
+  const card = { id: "c" + Date.now().toString(36), game: c.tcg || c.gameName, name: c.name, set: c.set, number: c.number, year: c.year, rarity: c.rarity || c.parallel || "", condition: state.grader ? state.grader + " " + state.grade : state.cond, value, thumb: c.thumb || (await photoThumb()), savedAt: Date.now() };
   state.binder.push(card);
   if (!lsSet("cardBinder", state.binder)) { state.binder.pop(); setStatus("This browser's storage is full. Remove some cards or export a CSV first.", true); btn.disabled = false; return; }
   btn.textContent = "Saved"; renderBinder();
@@ -794,7 +911,8 @@ function renderBinder() {
   });
 }
 $("csvBtn").onclick = () => {
-  const rows = [["Game", "Name", "Set", "Number", "Year", "Rarity/Parallel", "Condition", "Value USD", "Saved"]].concat(state.binder.map((c) => [c.game, c.name, c.set, c.number, c.year, c.rarity, c.condition, c.value ? c.value.toFixed(2) : "", new Date(c.savedAt).toISOString().slice(0, 10)]));
+  // Same column order as the Inventory sheet of the Card Business Tracker (A to K), so rows paste straight in.
+  const rows = [["Date Added", "Game", "Card", "Set", "Number", "Year", "Variant / Parallel", "Condition / Grade", "Source", "Cost", "Market Value"]].concat(state.binder.map((c) => [new Date(c.savedAt).toISOString().slice(0, 10), c.game, c.name, c.set, c.number, c.year, c.rarity, c.condition, "", "", c.value ? c.value.toFixed(2) : ""]));
   const csv = rows.map((r) => r.map((v) => '"' + S(v).replace(/"/g, '""') + '"').join(",")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "card-binder.csv"; document.body.appendChild(a); a.click(); a.remove();
 };
