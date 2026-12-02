@@ -70,10 +70,11 @@ tr.best td{background:color-mix(in srgb,var(--good) 10%,transparent)}
 <div class="wrap">
   <nav class="topnav" aria-label="Pages"><a href="./">Scanner</a><a href="tools.html" class="on">Business tools</a></nav>
   <h1>Card <span>Business</span> Tools</h1>
-  <p class="sub">Three calculators for the decisions you make every day. Everything you type is remembered in this browser. Fees are estimates you can change under Fee settings.</p>
+  <p class="sub">Calculators for the decisions you make every day, plus a deal finder for eBay. Everything you type is remembered in this browser. Fees are estimates you can change under Fee settings.</p>
 
   <div class="layout">
     <div class="side" role="tablist" aria-label="Tools">
+      <button role="tab" id="t-deals" aria-controls="p-deals" aria-selected="false">Deal finder<small>Cheap eBay listings to buy</small></button>
       <button role="tab" id="t-offer" aria-controls="p-offer" aria-selected="true">Collection offer<small>What to pay for a lot</small></button>
       <button role="tab" id="t-profit" aria-controls="p-profit" aria-selected="false">Profit per sale<small>Net after fees, by channel</small></button>
       <button role="tab" id="t-grade" aria-controls="p-grade" aria-selected="false">Grade or not<small>Is grading worth it?</small></button>
@@ -81,6 +82,41 @@ tr.best td{background:color-mix(in srgb,var(--good) 10%,transparent)}
     </div>
 
     <div>
+      <!-- Deal finder -->
+      <section class="panel" role="tabpanel" id="p-deals" aria-labelledby="t-deals" hidden>
+        <div><h2>Deal finder</h2><p class="note">Add the cards you want to buy, with what they really sell for. Each card gets eBay searches that only show listings under your top buy price. Save those searches on eBay (the heart, "Save this search") and eBay alerts you when a new deal is listed.</p></div>
+        <div class="grid">
+          <div class="field"><label for="dPct">Top buy price (% of comp)</label><input id="dPct" class="num" inputmode="decimal" value="60"><span class="note">The most you'll pay, as a share of the sold comp</span></div>
+          <div class="field"><label for="dFloor">Hide listings under (% of comp)</label><input id="dFloor" class="num" inputmode="decimal" value="15"><span class="note">Filters out fakes, proxies and wrong cards</span></div>
+          <div class="field"><label for="dKind">Card type</label><select id="dKind"><option value="tcg">Trading card game</option><option value="sports">Sports card</option></select></div>
+        </div>
+        <div class="tablewrap"><table class="hits"><thead><tr><th>Card to find (eBay search words)</th><th class="m" style="width:120px">Sold comp ($)</th><th class="m" style="width:110px">Top buy ($)</th><th style="width:250px">Search eBay</th><th style="width:40px"></th></tr></thead><tbody id="watch"></tbody></table></div>
+        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button id="addWatch" type="button" class="small">+ Add card</button><span class="note" style="align-self:center">Tip: be specific, e.g. "Charizard ex 125/197 Obsidian Flames" or "2018 Prizm Luka Doncic 280 Silver". Check the comp with the Sold link now and then.</span></div>
+
+        <div class="cols" style="margin-top:8px">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <h3>Is this listing a deal?</h3>
+            <div class="grid">
+              <div class="field"><label for="lComp">Sold comp ($)</label><input id="lComp" class="num" inputmode="decimal" value="30"></div>
+              <div class="field"><label for="lPrice">Listing price ($)</label><input id="lPrice" class="num" inputmode="decimal" value="15"></div>
+              <div class="field"><label for="lShip">Its shipping ($)</label><input id="lShip" class="num" inputmode="decimal" value="1.25"></div>
+              <div class="field"><label for="lChan">You'd resell on</label><select id="lChan"></select></div>
+            </div>
+            <p class="note">Before you buy, check: real photos (not stock), the seller's feedback, sold history for the exact card and condition, and for slabs the cert number.</p>
+          </div>
+          <div class="out" aria-live="polite">
+            <div class="verdict" id="lVerdict">—</div>
+            <div class="kv">
+              <span>You pay (with shipping)</span><b id="lPay">$0</b>
+              <span>Share of comp</span><b id="lShare">0%</b>
+              <span>Expected profit if resold at comp</span><b id="lProfit">$0</b>
+              <span>Return on money spent</span><b id="lRoi">0%</b>
+            </div>
+            <p class="note">Assumes you resell at comp with your postage and supplies from Profit per sale. Ratings: Great at or under half the comp; Good at or under your top buy %; Thin up to 75%; Pass above that.</p>
+          </div>
+        </div>
+      </section>
+
       <!-- Collection offer -->
       <section class="panel" role="tabpanel" id="p-offer" aria-labelledby="t-offer">
         <div><h2>Collection offer</h2><p class="note">List the cards worth $5 or more with their sold comps, count the rest as bulk, and get the price to offer and the most to pay.</p></div>
@@ -202,7 +238,7 @@ function show(id) {
   lsSet("tools.tab", id);
 }
 tabs.forEach((t) => t.addEventListener("click", () => show(t.id)));
-show(lsGet("tools.tab", "t-offer"));
+show(lsGet("tools.tab", "t-deals"));
 
 // ---------- remembered inputs ----------
 const saved = lsGet("tools.inputs", {});
@@ -229,7 +265,7 @@ function renderFees() {
   fees.forEach((f) => { const o = el("option", null, f.name); o.value = f.name; sel.appendChild(o); });
   sel.value = fees.some((f) => f.name === cur) ? cur : fees[0].name;
 }
-$("resetFees").onclick = () => { fees = DEFAULT_FEES.map((f) => ({ ...f })); lsSet("tools.fees", fees); renderFees(); calcProfit(); };
+$("resetFees").onclick = () => { fees = DEFAULT_FEES.map((f) => ({ ...f })); lsSet("tools.fees", fees); renderFees(); fillDealChannels(); calcProfit(); calcDeal(); };
 const feeOf = (f, total) => (total > 0 ? total * f.pct / 100 + f.fixed : 0);
 
 // ---------- collection offer ----------
@@ -291,13 +327,74 @@ function calcGrade() {
   else { vd.textContent = "Sell it raw"; vd.className = "verdict bad"; }
 }
 
+// ---------- deal finder ----------
+let watch = lsGet("tools.watch", [{ q: "Charizard ex 125/197 Obsidian Flames", comp: "30" }]);
+const SACAT = { tcg: "183454", sports: "261328" };   // eBay: CCG individual cards / sports trading card singles
+const EXCL = { tcg: " -proxy -custom -orica -replica -fake -digital -code", sports: " -reprint -custom -replica -digital" };
+function ebayUrl(q, max, min, mode) {
+  const kind = $("dKind").value;
+  const u = new URL("https://www.ebay.com/sch/i.html");
+  u.searchParams.set("_nkw", q + EXCL[kind]);
+  u.searchParams.set("_sacat", SACAT[kind]);
+  if (mode === "sold") { u.searchParams.set("LH_Sold", "1"); u.searchParams.set("LH_Complete", "1"); u.searchParams.set("_sop", "13"); return u.toString(); }
+  if (mode === "bin") { u.searchParams.set("LH_BIN", "1"); u.searchParams.set("_sop", "15"); }
+  if (mode === "auction") { u.searchParams.set("LH_Auction", "1"); u.searchParams.set("_sop", "1"); }
+  if (max > 0) u.searchParams.set("_udhi", Math.floor(max));
+  if (min > 0) u.searchParams.set("_udlo", Math.floor(min));
+  u.searchParams.set("LH_PrefLoc", "1");
+  return u.toString();
+}
+function renderWatch() {
+  const tb = $("watch"); tb.replaceChildren();
+  const pctTop = n($("dPct").value) / 100, pctFloor = n($("dFloor").value) / 100;
+  watch.forEach((w, i) => {
+    const tr = el("tr"); const comp = n(w.comp), max = comp * pctTop, min = comp * pctFloor;
+    const mk = (key, cls, label, mode) => { const td = el("td"); const inp = el("input", cls); inp.value = w[key]; inp.setAttribute("aria-label", label + " row " + (i + 1)); if (mode) inp.inputMode = mode; inp.addEventListener("change", () => { watch[i][key] = inp.value; lsSet("tools.watch", watch); renderWatch(); }); td.appendChild(inp); return td; };
+    tr.append(mk("q", "", "Card to find", null), mk("comp", "num", "Sold comp", "decimal"));
+    tr.appendChild(el("td", "m", comp > 0 ? money(max) : "—"));
+    const links = el("td"); links.style.whiteSpace = "nowrap";
+    const ready = S(w.q) && comp > 0;
+    [["Buy It Now", "bin"], ["Auctions", "auction"], ["Sold", "sold"]].forEach(([t, mode]) => {
+      const a = el("a", null, t + " ↗"); a.target = "_blank"; a.rel = "noopener"; a.style.marginRight = "10px"; a.style.fontSize = "13px";
+      if (ready || (mode === "sold" && S(w.q))) a.href = ebayUrl(S(w.q), mode === "sold" ? 0 : max, mode === "sold" ? 0 : min, mode); else { a.removeAttribute("href"); a.style.opacity = ".4"; a.title = "Add the card and its sold comp first"; }
+      links.appendChild(a);
+    });
+    tr.appendChild(links);
+    const td = el("td"); const x = el("button", "small", "×"); x.type = "button"; x.setAttribute("aria-label", "Remove row " + (i + 1)); x.onclick = () => { watch.splice(i, 1); if (!watch.length) watch.push({ q: "", comp: "" }); lsSet("tools.watch", watch); renderWatch(); }; td.appendChild(x); tr.appendChild(td);
+    tb.appendChild(tr);
+  });
+}
+const S = (v) => (v == null ? "" : String(v)).trim();
+$("addWatch").onclick = () => { watch.push({ q: "", comp: "" }); lsSet("tools.watch", watch); renderWatch(); const ins = $("watch").querySelectorAll("tr:last-child input"); if (ins[0]) ins[0].focus(); };
+["dPct", "dFloor"].forEach((id) => $(id).addEventListener("input", renderWatch));
+$("dKind").value = lsGet("tools.kind", "tcg");
+$("dKind").addEventListener("change", () => { lsSet("tools.kind", $("dKind").value); renderWatch(); });
+function calcDeal() {
+  const comp = n($("lComp").value), pay = n($("lPrice").value) + n($("lShip").value);
+  const f = fees.find((x) => x.name === $("lChan").value) || fees[0];
+  const keep = comp - feeOf(f, comp) - n($("pShipOut").value) - n($("pSupply").value);
+  const profit = keep - pay, share = comp > 0 ? pay / comp : 0, top = n($("dPct").value) / 100;
+  $("lPay").textContent = money(pay); $("lShare").textContent = pct(share * 100);
+  $("lProfit").textContent = money(profit); sign($("lProfit"), profit);
+  $("lRoi").textContent = pay > 0 ? pct(profit / pay * 100) : "—";
+  const v = $("lVerdict");
+  if (!comp || !pay) { v.textContent = "—"; v.className = "verdict"; }
+  else if (share <= 0.5 && profit > 0) { v.textContent = "Great deal: buy it"; v.className = "verdict good"; }
+  else if (share <= top && profit > 0) { v.textContent = "Good deal"; v.className = "verdict good"; }
+  else if (share <= 0.75 && profit > 0) { v.textContent = "Thin: only if it's an easy flip"; v.className = "verdict warn"; }
+  else { v.textContent = "Pass"; v.className = "verdict bad"; }
+}
+function fillDealChannels() { const sel = $("lChan"); const cur = sel.value || lsGet("tools.lchan", "eBay"); sel.replaceChildren(); fees.forEach((f) => { const o = el("option", null, f.name); o.value = f.name; sel.appendChild(o); }); sel.value = fees.some((f) => f.name === cur) ? cur : fees[0].name; }
+$("lChan").addEventListener("change", () => { lsSet("tools.lchan", $("lChan").value); calcDeal(); });
+
 // ---------- wire up ----------
 document.addEventListener("input", (e) => {
   if (e.target.closest("#p-offer")) calcOffer();
   if (e.target.closest("#p-profit")) calcProfit();
   if (e.target.closest("#p-grade")) calcGrade();
+  if (e.target.closest("#p-deals") || e.target.closest("#p-profit") || e.target.closest("#p-fees")) calcDeal();
 });
-renderFees(); renderHits(); calcOffer(); calcProfit(); calcGrade();
+renderFees(); fillDealChannels(); renderHits(); renderWatch(); calcOffer(); calcProfit(); calcGrade(); calcDeal();
 })();
 </script>
 </body>
