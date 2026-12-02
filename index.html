@@ -18,6 +18,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0f1119;--panel:#181b27;--ink:#eceefa;--muted:#9aa0c0;--line:#2a2e42;--accent:#8b7dff;--accent-ink:#0f1119;--good:#3ccf96;--warn:#f0b54d;--bad:#ff6b6b;color-scheme:dark}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.myprice{max-width:360px;margin-top:12px}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
 .wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
@@ -553,10 +554,25 @@ function mainPrice(c) {
   return { value: v.market * COND[state.cond].f, cur: v.cur, v };
 }
 
+// Price used for the listing and binder: your own sold price wins, then live sports prices, then market.
+function basePrice(c) {
+  if (num(state.myPrice)) return state.myPrice;
+  if (c.game === "sports" && state.pc && state.pc.prices.length) return state.pc.prices[0][1];
+  const mp = mainPrice(c); return mp && mp.cur === "USD" ? mp.value : null;
+}
+function myPriceBox() {
+  const f = el("div", "field myprice"); const l = el("label", "label", "Your price ($)"); l.htmlFor = "myPrice";
+  const i = el("input"); i.type = "text"; i.inputMode = "decimal"; i.id = "myPrice"; i.placeholder = "e.g. 24.99"; i.value = num(state.myPrice) ? String(state.myPrice) : "";
+  i.addEventListener("input", () => { const v = parseFloat(i.value.replace(/[^0-9.]/g, "")); state.myPrice = v > 0 ? v : null; renderListing(); });
+  f.append(l, i, el("p", "note", "Type a recent eBay sold price (use the eBay sold or 130point link). The Buy It Now and auction prices below are worked out from it."));
+  return f;
+}
+
 // ---------- result ----------
 function select(c) {
   state.sel = c; state.variant = Math.max(0, c.variants.findIndex((v) => v.cur === "USD"));
   if (c.game === "sports") state.pc = null;
+  state.myPrice = null;
   renderResult();
 }
 function linkSet(c) {
@@ -646,6 +662,7 @@ function renderPrices() {
       b.appendChild(el("p", "note", key ? "Press Get live prices to look this card up on PriceCharting." : "There's no free price database for sports cards. Use the sold-listing links below, or add a PriceCharting API token in Settings for live prices."));
     }
     if (key) { const btn = el("button", "small", state.pc ? "Refresh live prices" : "Get live prices"); btn.type = "button"; btn.onclick = () => pcLookup(btn); b.appendChild(btn); }
+    b.appendChild(myPriceBox());
     return;
   }
   const mp = mainPrice(c);
@@ -662,6 +679,7 @@ function renderPrices() {
   if (!c.variants.length) b.appendChild(el("p", "note", "No price data for this card in the database. Use the sold-listing links below."));
   else b.appendChild(grid);
   if (mp && state.cond !== "NM") b.appendChild(el("p", "note", "At " + COND[state.cond].label + ": about " + money(mp.value, mp.cur) + " (rule of thumb: " + Math.round(COND[state.cond].f * 100) + "% of near-mint market)."));
+  b.appendChild(myPriceBox());
 }
 async function pcLookup(btn) {
   const c = state.sel, key = lsGet("pcKey", ""); if (!key) return;
@@ -691,9 +709,7 @@ function fit80(parts) {
 function listingData() {
   const c = state.sel, graded = state.grader ? state.grader + " " + (state.grade || "") : "";
   const condText = state.grader ? "Graded - " + graded.trim() : COND[state.cond].ebay;
-  const mp = mainPrice(c);
-  let base = mp && mp.cur === "USD" ? mp.value : null;
-  if (c.game === "sports" && state.pc && state.pc.prices.length) base = state.pc.prices[0][1];
+  const base = basePrice(c);
   const bin = base ? Math.max(0.99, Math.ceil(base * 1.05) - 0.01) : null;
   const auction = base ? Math.max(0.99, Math.round(base * 0.6) - 0.01) : null;
   let title, category, specs, desc;
@@ -746,7 +762,7 @@ function renderListing() {
   const ds = lrow("Description", d.desc, true); box.appendChild(ds.r);
   all.onclick = () => copyText(["TITLE: " + t.i.value, "CATEGORY: " + cat.i.value, "CONDITION: " + cond.i.value, "BUY IT NOW: $" + bin.i.value, "AUCTION START: $" + auc.i.value, "", "ITEM SPECIFICS:", ...sIn.map(([k, i]) => k + ": " + i.value), "", "DESCRIPTION:", ds.i.value].join("\n"), all);
   const go = el("a", "btn", "Start a listing on eBay ↗"); go.href = "https://www.ebay.com/sl/prelist/suggest"; go.target = "_blank"; go.rel = "noopener";
-  const r = el("div", "row"); r.append(go, el("span", "note", "Prices: Buy It Now is market +5%, auction start about 60%. Adjust to taste.")); box.appendChild(r);
+  const r = el("div", "row"); r.append(go, el("span", "note", (num(state.myPrice) ? "Prices from your price of " + money(state.myPrice) : "Prices from market value") + ": Buy It Now +5%, auction start about 60%. Adjust to taste.")); box.appendChild(r);
 }
 
 // ---------- binder ----------
@@ -756,8 +772,7 @@ async function photoThumb() {
 }
 async function saveCard(btn) {
   const c = state.sel; if (!c) return; btn.disabled = true;
-  const mp = mainPrice(c); let value = mp && mp.cur === "USD" ? mp.value : null;
-  if (c.game === "sports" && state.pc && state.pc.prices.length) value = state.pc.prices[0][1];
+  const value = basePrice(c);
   const card = { id: "c" + Date.now().toString(36), game: c.gameName, name: c.name, set: c.set, number: c.number, year: c.year, rarity: c.rarity || c.parallel || "", condition: state.grader ? state.grader + " " + state.grade : state.cond, value, thumb: c.thumb || (await photoThumb()), savedAt: Date.now() };
   state.binder.push(card);
   if (!lsSet("cardBinder", state.binder)) { state.binder.pop(); setStatus("This browser's storage is full. Remove some cards or export a CSV first.", true); btn.disabled = false; return; }
